@@ -224,8 +224,8 @@ bool InteractionController::handleInteraction(AniObject *subj, GameObject *obj, 
 				ani->_messageQueueId = 0;
 				ani->setStatic(cinter->_objectStaticId);
 			}
-			int xpos = cinter->_heroOffsetX + obj->_x;
-			int ypos = cinter->_heroOffsetY + obj->_y;
+			int xpos = cinter->_heroOffsetX + obj->pivotX();
+			int ypos = cinter->_heroOffsetY + obj->pivotY();
 
 			obj->setPicAniInfo(aniInfo);
 
@@ -341,7 +341,7 @@ bool InteractionController::handleInteraction(AniObject *subj, GameObject *obj, 
 		if (!inter->_messageQueue)
 			return false;
 
-		subj->setPos(inter->_heroOffsetX + obj->_x, inter->_heroOffsetY + obj->_y);
+		subj->setPos(inter->_heroOffsetX + obj->pivotX(), inter->_heroOffsetY + obj->pivotY());
 
 		mq = new MessageQueue(inter->_messageQueue, 0, 1);
 		mq->setObjectCopyForId(obj->_id, -1, obj->_copyId);
@@ -396,8 +396,8 @@ bool InteractionController::handleInteraction(AniObject *subj, GameObject *obj, 
 			ani->setStatic(inter->_objectStaticId);
 		}
 
-		int xpos = inter->_heroOffsetX + obj->_x;
-		int ypos = inter->_heroOffsetY + obj->_y;
+		int xpos = inter->_heroOffsetX + obj->pivotX();
+		int ypos = inter->_heroOffsetY + obj->pivotY();
 
 		obj->setPicAniInfo(aniInfo);
 
@@ -617,8 +617,8 @@ bool Interact::canRun(GameObject *obj1, GameObject *obj2, int invId) {
 }
 
 bool Interact::isOverlapping(AniObject *subj, GameObject *obj) {
-	if (abs(_heroOffsetX + obj->_x - subj->pivotX()) <= 1
-		&& abs(obj->_y + _heroOffsetY - subj->pivotY()) <= 1) {
+	if (abs(_heroOffsetX + obj->pivotX() - subj->pivotX()) <= 1
+		&& abs(obj->pivotY() + _heroOffsetY - subj->pivotY()) <= 1) {
 		if (!_heroStaticId || (subj->_statics != nullptr && subj->_statics->_staticsId == _heroStaticId)) {
 			if (!_objectStaticId || !(_flags & 1))
 				return true;
@@ -781,39 +781,43 @@ Common::Point Interact::getHeroPos() {
 		return Common::Point(0, 0);
 
 	hero->stopMovement();
-	const Common::Point heroCenter = hero->getCenter();
+	const Vector2 heroCenter = hero->getCenterF();
 	const int heroStatics = hero->getStaticsId();
 	const bool heroMirror = (hero->_flags & 8) != 0;
 
 	GameObject *object = getObject();
-	Common::Point base;
+	Vector2 base;
+	base.x = 0.0f;
+	base.y = 0.0f;
 	if (object && object->_objtype == kObjTypeStaticANIObject) {
 		// the object goes into the statics of the interaction to take its center, then back
 		AniObject *ani = static_cast<AniObject *>(object);
 		ani->stopMovement();
 		const int oldStatics = ani->getStaticsId();
 		const bool oldMirror = (ani->_flags & 8) != 0;
-		const Common::Point oldCenter = ani->getCenter();
+		const Vector2 oldCenter = ani->getCenterF();
 		if (_objectStaticId && oldStatics != _objectStaticId)
 			ani->moveToStaticChain(_objectStaticId);
-		base = ani->getCenter();
+		base = ani->getCenterF();
 		ani->setStatic(oldStatics, oldMirror);
-		ani->setCenter(oldCenter);
+		ani->setCenterF(oldCenter.x, oldCenter.y);
 	} else if (object) {
-		base = object->getPosition();
+		base.x = object->_x;
+		base.y = object->_y;
 	}
 
 	hero->setStatic(_heroStaticId ? _heroStaticId : hero->getStaticsId(), _heroMirror);
 	// DEVIATION D39: the decompile uses SetPos and GetCenter (half a hero too far); the data say the
 	// point is the hero's center (scripts/ngi_interact_target_check.py), so SetCenter
-	hero->setCenter(Common::Point(base.x + _heroOffsetX, base.y + _heroOffsetY));
-	const Common::Point result = hero->getCenter();
-	debugC(2, kDebugInfo, "INFO t %u GetHeroPos %s: the object %d at %d,%d (statics %d), the hero at %d,%d size %d,%d, offset %d,%d, hero center %d,%d", g_system->getMillis(),
+	hero->setCenterF(base.x + _heroOffsetX, base.y + _heroOffsetY);
+	const Vector2 result = hero->getCenterF();
+	debugC(2, kDebugInfo, "INFO t %u GetHeroPos %s: the object %d at %g,%g (statics %d), the hero at %d,%d size %d,%d, offset %d,%d, hero center %g,%g", g_system->getMillis(),
 		_actionName.c_str(), _objectId, base.x, base.y, _objectStaticId, hero->getPosition().x, hero->getPosition().y, hero->getSize().x, hero->getSize().y, _heroOffsetX, _heroOffsetY,
 		result.x, result.y);
 	hero->setStatic(heroStatics, heroMirror);
-	hero->setCenter(heroCenter);
-	return result;
+	hero->setCenterF(heroCenter.x, heroCenter.y);
+	// the original returns the float vector; the locked callers take an int point
+	return Common::Point(static_cast<int>(result.x), static_cast<int>(result.y));
 }
 
 static Command *interactMessage(const char *message, const Common::String &param) {
@@ -842,8 +846,8 @@ void Interact::run(Scene *scene) {
 			// a running movement is stopped and restarted at its frame as the first command
 			const int curFrame = ani->getCurFrame();
 			Movement *movement = ani->_movement;
-			debugC(1, kDebugInfo, "INFO t %u INTERACTION %s: the movement %d of %d runs (frame %d of %d) at %d,%d, center %d,%d", g_system->getMillis(), _actionName.c_str(), movement->_id, ani->_id,
-				curFrame, (int)movement->_phases.size(), ani->pivotX(), ani->pivotY(), ani->getCenter().x, ani->getCenter().y);
+			debugC(1, kDebugInfo, "INFO t %u INTERACTION %s: the movement %d of %d runs (frame %d of %d) at %d,%d, center %g,%g", g_system->getMillis(), _actionName.c_str(), movement->_id, ani->_id,
+				curFrame, (int)movement->_phases.size(), ani->pivotX(), ani->pivotY(), ani->getCenterF().x, ani->getCenterF().y);
 			fromStatics = movement->_nextStatic->_staticsId;
 			const bool mirror = (ani->_flags & 8) != 0;
 			ani->stopMovementToPrev(false);
@@ -857,8 +861,8 @@ void Interact::run(Scene *scene) {
 		}
 
 		MessageQueue *linked = ani->getLinkedMovements(fromStatics, _objectStaticId);
-		debugC(1, kDebugInfo, "INFO t %u INTERACTION %s runs: the object %d stands at %d,%d (center %d,%d) in the statics %d, wants %d, restart %d, %d linked movements", g_system->getMillis(),
-			_actionName.c_str(), ani->_id, ani->pivotX(), ani->pivotY(), ani->getCenter().x, ani->getCenter().y, ani->getStaticsId(), _objectStaticId, restart != nullptr, (int)linked->getCount());
+		debugC(1, kDebugInfo, "INFO t %u INTERACTION %s runs: the object %d stands at %d,%d (center %g,%g) in the statics %d, wants %d, restart %d, %d linked movements", g_system->getMillis(),
+			_actionName.c_str(), ani->_id, ani->pivotX(), ani->pivotY(), ani->getCenterF().x, ani->getCenterF().y, ani->getStaticsId(), _objectStaticId, restart != nullptr, (int)linked->getCount());
 		if (linked->getCount() != 0 || restart) {
 			MessageQueue *queue = scene->addInteractionQueue(linked, this);
 			if (restart)

@@ -252,6 +252,13 @@ bool PictureObject::hit(int x, int y) {
 	return res;
 }
 
+// CVisibleObject::Hit (1277B6); the baked rectangle stands for the hit region (D46)
+bool PictureObject::visibleHit(float x, float y) {
+	if (!_hitRegion.isEmpty())
+		return _hitRegion.contains(x - _x, y - _y);
+	return hitTextureRect(x, y);
+}
+
 void PictureObject::setOXY2() {
 	_ox2 = _x;
 	_oy2 = _y;
@@ -350,10 +357,8 @@ static bool textureQuad(const GameObject *object, Common::Point &topLeft, Dims &
 	if (!phase)
 		return false;
 	size = phase->getDimensions();
-	anchor = ani->getSomeXY();
-	if (ani->_flags & 8)
-		anchor.x = size.x - anchor.x;
-	topLeft = Common::Point(ani->pivotX(), ani->pivotY()) - anchor;
+	anchor = ani->pivotAnchor();
+	topLeft = ani->topLeft();
 	return true;
 }
 
@@ -374,6 +379,13 @@ Common::Rect GameObject::getBounds() const {
 	if (!textureQuad(this, topLeft, size, anchor))
 		return Common::Rect(_x, _y, _x, _y);
 	return Common::Rect(topLeft.x, topLeft.y, topLeft.x + static_cast<int>(size.x * _scaleX), topLeft.y + static_cast<int>(size.y * _scaleY));
+}
+
+// CVisibleObject::Hit (1277B6)
+bool GameObject::visibleHit(float x, float y) {
+	if (_hitregion)
+		return _hitregion->hit(x, y);
+	return hitTextureRect(x, y);
 }
 
 // CVisibleObject::Hit (1277B6) without a hit region: the rectangle of the texture, no alpha test
@@ -422,6 +434,11 @@ void GameObject::setTopLeft(Common::Point topLeft) {
 // CVisibleObject::SetPos(vector3) (EEACC)
 void GameObject::setPosition(Common::Point pos) {
 	setTopLeft(pos);
+}
+
+// the float form of CVisibleObject::SetPos(vector3) (EEACC)
+void GameObject::setPositionF(float x, float y) {
+	setTopLeftF(x, y);
 }
 
 Common::Point GameObject::getCenter() const {
@@ -485,6 +502,40 @@ void GameObject::setCenter(Common::Point center) {
 	const Common::Point offset(static_cast<int>(size.x * _scaleX * (_windowLeft + (_windowRight - _windowLeft) * 0.5f)),
 		static_cast<int>(size.y * _scaleY * (_windowTop + (_windowBottom - _windowTop) * 0.5f)));
 	setPos(center.x - offset.x + anchor.x, center.y - offset.y + anchor.y);
+}
+
+// CVisibleObject::GetCenter (126D3C)
+Vector2 GameObject::getCenterF() const {
+	Vector2 center;
+	Common::Point topLeft;
+	Common::Point anchor;
+	Dims size;
+	if (g_ngi->_gameVersion < 201509 || !textureQuad(this, topLeft, size, anchor)) {
+		const Common::Point point = getCenter();
+		center.x = point.x;
+		center.y = point.y;
+		return center;
+	}
+	center.x = _x + size.x * _scaleX * (_windowLeft + (_windowRight - _windowLeft) * 0.5f);
+	center.y = _y + size.y * _scaleY * (_windowTop + (_windowBottom - _windowTop) * 0.5f);
+	return center;
+}
+
+// CVisibleObject::SetCenter (126DBC)
+void GameObject::setCenterF(float x, float y) {
+	Common::Point topLeft;
+	Common::Point anchor;
+	Dims size;
+	if (g_ngi->_gameVersion < 201509 || !textureQuad(this, topLeft, size, anchor)) {
+		setCenter(Common::Point(static_cast<int>(x), static_cast<int>(y)));
+		return;
+	}
+	setTopLeftF(x - size.x * _scaleX * (_windowLeft + (_windowRight - _windowLeft) * 0.5f), y - size.y * _scaleY * (_windowTop + (_windowBottom - _windowTop) * 0.5f));
+}
+
+void GameObject::setTopLeftF(float x, float y) {
+	_x = x;
+	_y = y;
 }
 
 RenderParams GameObject::getRenderParams(bool mirror) const {

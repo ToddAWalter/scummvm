@@ -58,9 +58,13 @@
 #include "ngi/fullpipe/mobile/sc25controller.h"
 #include "ngi/fullpipe/mobile/sc23controller.h"
 #include "ngi/fullpipe/mobile/scenecontrollers.h"
+#include "ngi/fullpipe/mobile/scfinalcontroller.h"
+#include "ngi/fullpipe/mobile/scoptionscontroller.h"
 #include "ngi/fullpipe/mobile/sc03controller.h"
 #include "ngi/fullpipe/mobile/sc04controller.h"
 #include "ngi/fullpipe/mobile/chaptercontroller.h"
+#include "ngi/fullpipe/mobile/confirmationdlg.h"
+#include "ngi/fullpipe/mobile/creditscontroller.h"
 #include "ngi/fullpipe/mobile/help.h"
 #include "ngi/fullpipe/mobile/notebook.h"
 #include "ngi/fullpipe/mobile/introcontroller.h"
@@ -212,6 +216,21 @@ void createSceneController(int sceneId) {
 		break;
 	case SC_MAINMENU:
 		new MainMenuController(sceneId);
+		break;
+	case SC_FINAL1:
+	case SC_FINAL2:
+	case SC_FINAL3:
+	case SC_FINAL4:
+		new ScFinalController(sceneId);
+		break;
+	case SC_CONFIRMATION:
+		new ConfirmationDlg(sceneId);
+		break;
+	case SC_OPTIONS:
+		new ScOptionsController(sceneId);
+		break;
+	case SC_TITLES:
+		new CreditsController(sceneId);
 		break;
 	case SC_MAP:
 		new MapWindowController(sceneId);
