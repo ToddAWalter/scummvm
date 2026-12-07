@@ -131,6 +131,9 @@ class Scene : public Background {
 	virtual bool onMouseRKeyDown(uint32 id, float x, float y);
 	virtual bool onMouseRKeyUp(uint32 id, float x, float y);
 	virtual bool onMouseMove(uint32 id, float x, float y);
+	/** CScene::OnKeyDown (12071A), OnChar (11FD5E), OnKeyUp (11FD80): the controller only */
+	void onKeyDown(uint32 key);
+	void onChar(char ch);
 	void onKeyUp(uint32 key);
 	/** CScene::Message: the controller gets the message by its name */
 	void message(const Common::String &name, const Common::String &param, MessageQueue *queue);
@@ -154,8 +157,10 @@ class Scene : public Background {
 	MessageQueue *nextQueueByKey(bool first, uint key) const;
 	/** CScene +236 (>= 201509): the interaction queues (AddInteractionQueue), owned, polled too */
 	Common::Array<MessageQueue *> _interactionQueues;
+	/** CScene +260: key of the next interaction queue (AddInteractionQueue), 0 after CScene::Init */
+	uint _interactionQueueCounter = 0;
 	/** CScene::AddInteractionQueue(CXmlNode &, CInteract *) (1227AE) */
-	MessageQueue *addInteractionQueue(Interact *interact);
+	MessageQueue *addInteractionQueue(const XmlNode &node, Interact *interact);
 	/** CScene::AddInteractionQueue(CMessageQueue *, CInteract *) (12280A): the scene keeps a copy */
 	MessageQueue *addInteractionQueue(MessageQueue *source, Interact *interact);
 	/** CScene +292: DeleteObjAfter queues, deleted by RemoveObjectSafe at the end of the update */
@@ -252,6 +257,9 @@ class Scene : public Background {
 
 	void setPictureObjectsFlag4();
 	PictureObject *findPictureObjectById(int objId, int flags);
+	/** CScene::GetFirstPictureObject (11F79C), GetNextPictureObject (11F7B8): in map order */
+	PictureObject *getFirstPictureObject() const;
+	PictureObject *getNextPictureObject(const PictureObject *picture) const;
 	/** CScene::FindVisibleObject: a picture, selection or animation by id and copy id */
 	GameObject *findVisibleObject(int objectId, int copyId);
 	PictureObject *getPictureObjectByName(const Common::String &name, int keyCode);

@@ -34,6 +34,7 @@
 #include "graphics/surface.h"
 
 #include "ngi/ngi.h"
+#include "ngi/debugger.h"
 #include "ngi/determinism.h"
 #include "ngi/scenecontroller.h"
 #include "ngi/fullpipe/lift.h"
@@ -55,6 +56,7 @@
 #include "ngi/fullpipe/mobile/hintmanager.h"
 #include "ngi/fullpipe/mobile/help.h"
 #include "ngi/fullpipe/mobile/noactionlogger.h"
+#include "ngi/debugger/frametimes.h"
 #include "ngi/debugger/testmode.h"
 #include "ngi/debugger/debugtools.h"
 #include "ngi/fullpipe/mobile/tremble.h"
@@ -341,7 +343,8 @@ Common::Error NGIEngine::initGame() {
 	return Common::kNoError;
 }
 
-bool NGIEngine::handleGuiEvent(const Common::Event &event) {
+bool NGIEngine::handleGuiEvent(const Common::Event &rawEvent) {
+	Common::Event event(rawEvent);
 	// D47, accepted deviation: the cursor follows the mouse as on Windows, not only a touch
 	// (CCursorController::OnMouseMove). noRandom keeps the device rule for the tests
 	if (event.type == Common::EVENT_LBUTTONDOWN)
@@ -349,12 +352,21 @@ bool NGIEngine::handleGuiEvent(const Common::Event &event) {
 	if (event.type == Common::EVENT_LBUTTONDOWN || event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_RBUTTONDOWN ||
 			event.type == Common::EVENT_RBUTTONUP || (event.type == Common::EVENT_MOUSEMOVE && (_touchDown || !determinismActive()))) {
 		_mouseScreenPos = event.mouse;
-		// CRender::EventProc: a pointer move goes to CCursorController::OnMouseMove
+		// CRender::EventProc: CCursorController::OnMouseMove gets the display pixel
 		if (_inputController)
-			_inputController->onMouseMove(event.mouse.x, event.mouse.y);
+			_inputController->onMouseMove(event.mouse.x + _wideOfs, event.mouse.y);
 	}
 	if (event.type == Common::EVENT_LBUTTONUP)
 		_touchDown = false;
+	// CRender::EventProc: CGame::OnMouse* get CCursorController::RecalcPos (F563E) of the pointer
+	if (_inputController && (event.type == Common::EVENT_LBUTTONDOWN || event.type == Common::EVENT_LBUTTONUP ||
+			event.type == Common::EVENT_RBUTTONDOWN || event.type == Common::EVENT_RBUTTONUP || event.type == Common::EVENT_MOUSEMOVE)) {
+		float gameX;
+		float gameY;
+		_inputController->recalcPos(event.mouse.x + _wideOfs, event.mouse.y, gameX, gameY);
+		event.mouse.x = static_cast<int16>(gameX);
+		event.mouse.y = static_cast<int16>(gameY);
+	}
 	if (event.type == Common::EVENT_SCREEN_CHANGED) {
 		return true;
 	} else if (_sceneStack.size() > 1 || (usesXMLProject() && _gameVersion >= 201509 && !_modalObject)) {
@@ -420,12 +432,14 @@ bool NGIEngine::handleSceneEvent(const Common::Event &event, GuiManager *manager
 		GuiManager &gui = *manager;
 		switch (event.type) {
 		case Common::EVENT_KEYDOWN:
-			gui.onKeyDown(event.kbd.keycode);
+			if (const uint32 key = androidKeyCode(event.kbd.keycode))
+				gui.onKeyDown(key);
 			if (event.kbd.ascii)
 				gui.onChar(event.kbd.ascii);
 			break;
 		case Common::EVENT_KEYUP:
-			gui.onKeyUp(event.kbd.keycode);
+			if (const uint32 key = androidKeyCode(event.kbd.keycode))
+				gui.onKeyUp(key);
 			break;
 		case Common::EVENT_MOUSEMOVE:
 		case Common::EVENT_LBUTTONDOWN:
@@ -472,6 +486,9 @@ Common::Error NGIEngine::initScreen(int width, int height) {
 	if (format.isCLUT8())
 		return Common::kUnsupportedColorMode;
 	_backgroundSurface.create(width + 2 * _wideOfs, height, format);
+	// CRender::SetSrcRect: the margin of the screen (CCursorController::AdjustCursor)
+	if (_inputController)
+		_inputController->adjustCursor(-_wideOfs, 0, 1.0f, 1.0f);
 	_isSaveAllowed = false;
 	return Common::kNoError;
 }
@@ -517,8 +534,10 @@ Common::Error NGIEngine::startXmlGame(const SceneTag *start) {
 		if (!_taskManager->isTaskClosed("FIND_APPLE_SC4"))
 			_taskManager->activateTask("FIND_APPLE_SC4");
 	}
-	// CGame::OnShow: the cursors are initialised, then the inventory (cursors, buttons) is loaded
+	// CGame::OnShow (FCE28): the cursors are initialised, then the inventory scene is shown
 	_inputController->initPointers();
+	if (_inventory)
+		_inventory->onShow();
 	if (_preloadManager)
 		_preloadManager->startGame();
 	if (!_gameLoader->setScene(startSceneId, startEntranceId))
@@ -604,11 +623,17 @@ Common::Error NGIEngine::run() {
 #endif
 
 	uint32 lastUpdate = _system->getMillis();
+	// D91 (accepted deviation): a pass starts at most every 1000 / 60 ms (one display frame)
+	const double kPassPeriod = 1000.0 / 60.0;
 	const bool deterministic = determinismActive();
 	if (deterministic)
 		determinismStart();
 	testShotsStart();
+	frameTimesStart();
 	while (!shouldQuit()) {
+		frameTimesBegin();
+		const uint32 passStart = _system->getMillis();
+		debugC(1, kDebugClock, "CLOCK t %u", passStart);
 #ifdef USE_IMGUI
 		// For performance reasons, disable the renderer callback if the ImGui debug flag isn't set
 		if (debugChannelSet(-1, kDebugImGui) != drawImGui) {
@@ -618,6 +643,7 @@ Common::Error NGIEngine::run() {
 		}
 #endif
 		const bool redraw = updateEvents();
+		frameTimesMark(kFramePartEvents);
 		if (shouldQuit())
 			break;
 		const uint32 now = _system->getMillis();
@@ -628,6 +654,19 @@ Common::Error NGIEngine::run() {
 			uint32 step = 42;
 			if (timedUpdates && !deterministic)
 				step = elapsed > 350 ? 15 : elapsed;
+			// CGame::Update (FE5C4): the wait mode stops the time, "faster" is 83 ms (also while waiting);
+			// the extra updates of --debugflags=fast follow it, else they would run through the wait mode
+			uint32 extraStep = 42;
+			if (usesXMLProject() && timedUpdates) {
+				if (debugger().isPaused()) {
+					step = 0;
+					extraStep = 0;
+				}
+				if (debugger().isFaster()) {
+					step = 83;
+					extraStep = 83;
+				}
+			}
 			// --debugflags=noRandom: a fixed step, and freeze=N stops the updates
 			if (deterministic && !determinismAllowUpdate()) {
 				_system->updateScreen();
@@ -635,14 +674,15 @@ Common::Error NGIEngine::run() {
 				_system->delayMillis(5);
 				continue;
 			}
-			result = updateScreen(step, brightness, redraw);
+			frameTimesUpdated();
+			result = updateScreen(step, brightness, redraw || (timedUpdates && usesXMLProject()));
 			if (result.getCode() != Common::kNoError)
 				break;
 			// --debugflags=fast: more updates per frame (movements advance one phase per update)
 			for (int i = 1; usesXMLProject() && i < testmode_updatesPerFrame(); i++) {
 				if (deterministic && !determinismAllowUpdate())
 					break;
-				result = updateScreen(42, brightness, false);
+				result = updateScreen(extraStep, brightness, false);
 				if (result.getCode() != Common::kNoError)
 					break;
 			}
@@ -661,13 +701,22 @@ Common::Error NGIEngine::run() {
 		}
 
 		_system->updateScreen();
+		frameTimesMark(kFramePartPresent);
 		testShotsCheck();
-		_system->delayMillis(testmode_updatesPerFrame() > 1 ? 1 : timedUpdates ? 10 : 5);
+		if (timedUpdates && testmode_updatesPerFrame() <= 1) {
+			const double wait = passStart + kPassPeriod - _system->getMillis();
+			if (wait > 0)
+				_system->delayMillis(static_cast<uint32>(ceil(wait)));
+		} else {
+			_system->delayMillis(testmode_updatesPerFrame() > 1 ? 1 : timedUpdates ? 10 : 5);
+		}
+		frameTimesMark(kFramePartSleep);
 	}
 
 #ifdef USE_IMGUI
 	_system->setImGuiCallbacks(ImGuiCallbacks());
 #endif
+	frameTimesEnd();
 
 	if (usesXMLProject()) {
 		deleteModalObject();
@@ -832,6 +881,12 @@ ArcadeInterface &NGIEngine::arcadeInterface() {
 	return *_arcadeInterface;
 }
 
+Debugger &NGIEngine::debugger() {
+	if (!_debugger)
+		_debugger.reset(new Debugger());
+	return *_debugger;
+}
+
 MessageQueueBuilder &NGIEngine::messageQueueBuilder() {
 	if (!_messageQueueBuilder)
 		_messageQueueBuilder.reset(new MessageQueueBuilder());
@@ -845,6 +900,7 @@ void NGIEngine::freeGameLoader() {
 	// the help items point into the scene SC_HELP and the interactions of the loader
 	_help.reset();
 	_arcadeInterface.reset();
+	_debugger.reset(); // CGame::Destroy (FD124)
 	setCursor(0);
 	_floaters->deleteAllFlies();
 	_gameLoader.reset();
@@ -907,10 +963,42 @@ void NGIEngine::onStopQueue() {
 		_sceneStack[i]->onStopQueue();
 }
 
+// CGame::Render (scene stack or scene, inventory), CCursorController::Render, CRender::Present
+void NGIEngine::drawFrame(byte brightness) {
+	if (_sceneStack.size() > 1) {
+		renderSceneStack();
+		if (brightness < 255)
+			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, brightness);
+	} else if (_currentScene) {
+		_currentScene->render();
+		// CGame::Render: the scene says whether the inventory is drawn (not in the intro)
+		if (isInventoryRendered())
+			_inventory->render();
+		if (_updateScreenCallback)
+			_updateScreenCallback();
+		if (brightness < 255)
+			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, brightness);
+	}
+	frameTimesMark(kFramePartDraw);
+	drawWidescreenBars();
+	if (_inputController)
+		_inputController->render();
+	frameTimesMark(kFramePartDraw);
+	_system->copyRectToScreen(_backgroundSurface.getPixels(), _backgroundSurface.pitch, 0, 0, _backgroundSurface.w, _backgroundSurface.h);
+}
+
 Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool redraw) {
 	const bool timedUpdates = _gameVersion >= 201509;
 	_mouseVirtX = _mouseScreenPos.x + _sceneRect.left;
 	_mouseVirtY = _mouseScreenPos.y + _sceneRect.top;
+
+	// CGame::Update (FE5C4): every call draws and presents first, then UpdateContent runs;
+	// redraw is false for the extra updates of --debugflags=fast: they draw only when the update asks
+	bool drawn = false;
+	if (timedUpdates && redraw && !_modalObject && usesXMLProject()) {
+		drawFrame(brightness);
+		drawn = true;
+	}
 
 	Scene *scene = _currentScene;
 	// Android dialogs are scenes on the stack: only the scene on top is updated (CGame::UpdateContent)
@@ -947,8 +1035,8 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 		debugC(2, kDebugDrawing, "Switched scene from %d to %d", scene->_sceneId, _currentScene->_sceneId);
 		redraw = true;
 	}
-	// CGame::DoSetScene replaces the whole scene stack, dialog scenes hold no pending scene back
-	if (timedUpdates && !(usesXMLProject() ? _modalObject != nullptr : isDialogShown()) && _gameLoader->_preloadSceneId) {
+	// CGame::Update (FE5C4): DoSetScene runs whenever a scene is pending
+	if (timedUpdates && _gameLoader->_preloadSceneId) {
 		if (!_gameLoader->setScene(_gameLoader->_preloadSceneId, _gameLoader->_preloadEntranceId))
 			return Common::Error(Common::kNoGameDataFoundError, "Could not enter the requested scene");
 		_gameLoader->_preloadSceneId = _gameLoader->_preloadEntranceId = 0;
@@ -956,9 +1044,12 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 		redraw = true;
 	}
 
+	frameTimesMark(kFramePartUpdate);
 	if (_modalObject) {
 		if (timedUpdates || _flgGameIsRunning)
 			_modalObject->update();
+	} else if (drawn) {
+		// drawn at the start of the call
 	} else if (timedUpdates && _sceneStack.size() > 1) {
 		// CGame::Render over the stack of scenes
 		renderSceneStack();
@@ -979,12 +1070,14 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, brightness);
 	}
 
+	frameTimesMark(kFramePartDraw);
 	if (timedUpdates) {
-		if (redraw) {
+		if (redraw && !drawn) {
 			drawWidescreenBars();
 			// CCursorController::Render comes after CGame::Render
 			if (usesXMLProject() && _inputController)
 				_inputController->render();
+			frameTimesMark(kFramePartDraw);
 			_system->copyRectToScreen(_backgroundSurface.getPixels(), _backgroundSurface.pitch, 0, 0, _backgroundSurface.w, _backgroundSurface.h);
 		}
 	} else {

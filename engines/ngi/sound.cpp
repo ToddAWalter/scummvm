@@ -26,6 +26,8 @@
 #include "ngi/scene.h"
 #include "ngi/sound.h"
 #include "ngi/ngiarchive.h"
+#include "ngi/pathmanager.h"
+#include "ngi/xmlnode.h"
 #include "ngi/messages.h"
 #include "ngi/statics.h"
 
@@ -83,15 +85,16 @@ Sound::Sound() :
 	_handle(new Audio::SoundHandle()),
 	_objectId(0) {}
 
-Sound::Sound(int id, const Common::Path &path, int flags) : Sound() {
-	_id = id;
-	_flags = flags;
-	_memfilename = path;
+// CSound::CSound (124A5C)
+Sound::Sound(const XmlNode &node, int sceneId) : Sound() {
+	_id = g_ngi->_gameProject->_objectIds.find(node.attrStr("id", ""));
+	_flags = node.attrInt("flags", 0);
+	_memfilename = PathManager::makeSoundPath(sceneId, node.attrStr("file", ""), (_flags & kSpeech) != 0);
 	g_ngi->_soundManager.addSound(this);
 }
 
-void SoundList::addSound(int id, const Common::Path &path, int flags) {
-	_soundItems.emplace_back(new Sound(id, path, flags));
+void SoundList::addSound(Sound *sound) {
+	_soundItems.emplace_back(sound);
 }
 
 void SoundList::stopByCreator(int objectId) {
@@ -119,6 +122,12 @@ void SoundManager::removeSound(Sound *sound) {
 			return;
 		}
 	}
+}
+
+// CSoundManager::Update (124EA2)
+void SoundManager::update() {
+	for (Sound *sound : _sounds)
+		sound->update();
 }
 
 // CSoundManager::PauseAll (124F4C)
@@ -341,7 +350,17 @@ void Sound::play(int loop, int creator, float volume, float pan) {
 	const bool streamedSound = g_ngi->_gameVersion >= 201509;
 	if (streamedSound) {
 #ifdef USE_VORBIS
-		Common::SeekableReadStream *data = SearchMan.createReadStreamForMember(_memfilename);
+		if (!_loaded)
+			loadSample();
+		Common::SeekableReadStream *data = nullptr;
+		if (_flags == kMusic) {
+			data = SearchMan.createReadStreamForMember(_memfilename);
+		} else if (_data) {
+			// the mixer owns its copy: the sample may be unloaded while the stream still runs
+			byte *copy = static_cast<byte *>(malloc(_dataSize));
+			memcpy(copy, _data, _dataSize);
+			data = new Common::MemoryReadStream(copy, _dataSize, DisposeAfterUse::YES);
+		}
 		if (data)
 			stream = Audio::makeVorbisStream(data, DisposeAfterUse::YES);
 #endif
@@ -384,6 +403,7 @@ void Sound::play(int loop, int creator, float volume, float pan) {
 	// CSound::Play (125338): +64 the loop flag, +68 the current scene
 	_looped = loop != 0;
 	_sceneId = g_ngi->getCurrentScene() ? g_ngi->getCurrentScene()->_sceneId : 0;
+	_hasSource = true;
 	debugC(3, kDebugEvents, "Playing sound %d (%s), loop %d", _id, _memfilename.toString().c_str(), loop);
 }
 
@@ -407,11 +427,46 @@ void Sound::pause(bool paused) {
 		g_ngi->_mixer->pauseHandle(handle, paused);
 }
 
+// CSound::Load (124B68)
+void Sound::loadSample() {
+	if (_flags != kMusic) {
+		freeData();
+		if (Common::SeekableReadStream *file = SearchMan.createReadStreamForMember(_memfilename)) {
+			_dataSize = file->size();
+			_data = static_cast<byte *>(malloc(_dataSize));
+			file->read(_data, _dataSize);
+			delete file;
+		}
+	}
+	_loaded = true;
+}
+
+// CSound::Unload (124B90)
+void Sound::unloadSample() {
+	freeData();
+	_dataSize = 0;
+	_loaded = false;
+}
+
+// CSound::Stop (124BEC)
 void Sound::stop() {
 	g_ngi->_mixer->stopHandle(*_handle);
 	for (const Audio::SoundHandle &handle : _overlappingHandles)
 		g_ngi->_mixer->stopHandle(handle);
 	_overlappingHandles.clear();
+	if (g_ngi->_gameVersion >= 201509) {
+		unloadSample();
+		_hasSource = false;
+		_sceneId = 0;
+	}
+}
+
+// CSound::Update (124C90)
+void Sound::update() {
+	if (!_hasSource)
+		return;
+	if (_flags == kMusic ? !isPlaying() : (!isPlaying() && !_looped))
+		stop();
 }
 
 void NGIEngine::setSceneMusicParameters(GameVar *gvar) {

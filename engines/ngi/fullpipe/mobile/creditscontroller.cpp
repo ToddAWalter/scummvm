@@ -34,10 +34,6 @@ namespace NGI {
 
 namespace {
 
-int wholePixel(float value) {
-	return (int)floorf(value + 0.5f);
-}
-
 // the ids of the objects are int16 here, those over 32767 wrap around
 PictureObject *findPicture(Scene *scene, int id) {
 	return scene->findPictureObjectById(static_cast<int16>(id), 0);
@@ -45,21 +41,21 @@ PictureObject *findPicture(Scene *scene, int id) {
 
 } // End of anonymous namespace
 
-// The pictures one under the other, the first at (_x, _y), z -1001 (a part of OnShow and OnUpdate)
+// The pictures one under the other, the first at (_x, _y) (a part of OnShow and OnUpdate)
 void CreditsController::layoutPictures() {
 	for (uint i = 0; i < _pictures.size(); i++) {
 		float x;
 		float y;
 		if (i != 0) {
 			const PictureObject *previous = _pictures[i - 1];
-			x = (float)previous->getPosition().x;
-			y = (float)previous->getPosition().y + (float)previous->getSize().y;
+			x = previous->_x;
+			y = previous->_y + (float)previous->getSize().y;
 		} else {
 			x = _x;
 			y = _y;
 		}
-		_pictures[i]->setPosition(Common::Point(wholePixel(x), wholePixel(y)));
-		_pictures[i]->_z = -1001;
+		// SetPos (11F648) with z -1001 keeps the z of the picture (0), between the paper and the frame
+		_pictures[i]->setPositionF(x, y);
 	}
 }
 
@@ -129,7 +125,7 @@ void CreditsController::onUpdate(uint32 elapsed) {
 	}
 	_y += (float)elapsed * _speed;
 	const PictureObject *last = _pictures.back();
-	if ((float)last->getPosition().y + (float)last->getSize().y < 459.0f)
+	if (last->_y + (float)last->getSize().y < 459.0f)
 		queueMainMenu();
 }
 
@@ -186,12 +182,12 @@ void CreditsController::queueMainMenu() {
 		command->_messageName = "MOVE_FR_DN";
 		command->_args["type"] = "MOVE_FR_DN";
 		const PictureObject *last = _pictures.back();
-		command->_args["anchor"] = Common::String::format("%f", (float)last->getPosition().y + (float)last->getSize().y);
+		command->_args["anchor"] = Common::String::format("%f", last->_y + (float)last->getSize().y);
 		command->_args["fast"] = fabsf(_speed) == 1.0f ? "1" : "0";
 	} else {
 		command->_messageName = "MOVE_FR_UP";
 		command->_args["type"] = "MOVE_FR_UP";
-		command->_args["anchor"] = Common::String::format("%f", (float)_pictures[0]->getPosition().y - 459.0f);
+		command->_args["anchor"] = Common::String::format("%f", _pictures[0]->_y - 459.0f);
 	}
 	_queue->addCommandToEnd(command);
 	_queue->_scene->runQueueObject(_queue, nullptr, 4);

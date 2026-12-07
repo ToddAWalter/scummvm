@@ -23,6 +23,7 @@
 #include "common/hashmap.h"
 
 #include "ngi/ngi.h"
+#include "ngi/debugger.h"
 #include "ngi/input.h"
 #include "ngi/messages.h"
 #include "ngi/motion.h"
@@ -194,9 +195,13 @@ bool boolParam(const Command *cmd, const char *name) {
 
 // CGame::AssignController; made at first use of the scene (the original: all at the start)
 FPController &sceneController(Scene &scene) {
+	return static_cast<FPController &>(ensureSceneController(scene));
+}
+
+ISceneController &ensureSceneController(Scene &scene) {
 	if (!scene._controller)
 		createSceneController(scene._sceneId); // registers itself in the scene
-	return static_cast<FPController &>(*scene._controller);
+	return *scene._controller;
 }
 
 // CFPController::CFPController; margins and offsets (+36 ... +48) are set by each OnShow
@@ -258,6 +263,11 @@ float FPController::marginX() const {
 	return _scene->_dims.x > g_ngi->gameWidth() ? static_cast<float>(g_ngi->_wideOfs) : 0.0f;
 }
 
+// CRender +28: this engine has no bars above and below the picture (D15)
+float FPController::marginY() const {
+	return 0.0f;
+}
+
 bool FPController::isScrollXScene() const {
 	return _scene->_dims.x > g_ngi->gameWidth();
 }
@@ -294,8 +304,7 @@ void FPController::onShow() {
 	g_ngi->_inventory->_guiManager->getElement("PIC_INV_HELPER_ACTIONS")->hide();
 	g_ngi->_inventory->_guiManager->getElement("PIC_INV_HELPER_ZONES")->hide();
 
-	if (PictureObject *button = _scene->findPictureObjectById(PIC_SC8_ARCADENOW, 0))
-		button->_flags &= ~4;
+	enableArcadeButton(g_ngi->debugger().isCheater());
 
 	// CHelp::OnShowScene
 	g_ngi->_help->onShowScene(_scene->_sceneId);
@@ -303,6 +312,36 @@ void FPController::onShow() {
 	// CExitManager::OnShow: the exits of a scene that does not lie over another one
 	if (!_scene->_putPrev)
 		g_ngi->_exitManager->onShow(_scene->_sceneId);
+}
+
+// CFPController::EnableArcadeButton (149088)
+void FPController::enableArcadeButton(bool enable) {
+	PictureObject *button = _scene->findPictureObjectById(PIC_SC8_ARCADENOW, 0);
+	if (!button)
+		return;
+	if (enable)
+		button->_flags |= 4;
+	else
+		button->_flags &= ~4;
+}
+
+// CFPController::OnKeyUp (14A930)
+void FPController::onKeyUp(uint32 key) {
+	if (g_ngi->_inputController->getObject())
+		g_ngi->_inventory->takeFromCursor(0.0f, 0.0f);
+	switch (key) {
+	case 0:
+		g_ngi->pushScene(SC_MAP);
+		break;
+	case 4:
+		g_ngi->pushScene(SC_MAINMENU);
+		break;
+	case 68:
+		g_ngi->_gameLoader->preloadScene(SC_DBGMENU, 0); // CGame::SetScene
+		break;
+	default:
+		break;
+	}
 }
 
 // CFPController::ResetSwipeParams
@@ -384,23 +423,26 @@ bool FPController::updateCmdScroll(const Command *cmd) {
 	return false;
 }
 
-// CFPController::LimitScroll
+// CFPController::LimitScroll (149D6C): the right and bottom limits are unsigned, as in the original
 void FPController::limitScroll() {
-	const float margin = marginX();
-	if (_scene->_x < margin) {
-		_scene->_x = margin;
+	const float marginLeft = marginX();
+	const float marginTop = marginY();
+	if (_scene->_x < marginLeft) {
+		_scene->_x = marginLeft;
 		_targetX = 0;
 	}
-	if (_scene->_y < 0) {
-		_scene->_y = 0;
+	if (_scene->_y < marginTop) {
+		_scene->_y = marginTop;
 		_targetY = 0;
 	}
-	if (_scene->_x > _scene->_dims.x - g_ngi->gameWidth() - margin) {
-		_scene->_x = _scene->_dims.x - g_ngi->gameWidth() - margin;
+	const float maxX = static_cast<float>(static_cast<uint>(_scene->_dims.x - g_ngi->gameWidth())) - marginLeft;
+	if (_scene->_x > maxX) {
+		_scene->_x = maxX;
 		_targetX = 0;
 	}
-	if (_scene->_y > _scene->_dims.y - g_ngi->_backgroundSurface.h) {
-		_scene->_y = _scene->_dims.y - g_ngi->_backgroundSurface.h;
+	const float maxY = static_cast<float>(static_cast<uint>(_scene->_dims.y - g_ngi->_backgroundSurface.h)) - marginTop;
+	if (_scene->_y > maxY) {
+		_scene->_y = maxY;
 		_targetY = 0;
 	}
 }
@@ -655,7 +697,7 @@ bool FPController::canInterruptManQueue() const {
 
 // CFPController::CheckQueues (hero's queue part: +72, +76, +88, +192) and the swipe flag (+212)
 void FPController::checkQueues() {
-	if (hero() && !hero()->getMessageQueue()) {
+	if (!hero()->getMessageQueue()) {
 		_walkQueue = nullptr;
 		_interactionQueue = nullptr;
 		_lastTargetX = 0;
@@ -710,7 +752,7 @@ MessageQueue *FPController::mctlStartMove(float x, float y, bool fuzzy, int stat
 	if (controller && (fuzzy || controller->_isEnabled) && canInterruptManQueue()) {
 		if (g_ngi->_gameVersion >= 201509) {
 			// MakeQueue (slot 72), the hero's queue stops, the walk runs with the hero as owner (state 0)
-			MessageQueue *queue = controller->makeQueue(hero(), (int)x, (int)y, fuzzy, staticsId, mirror);
+			MessageQueue *queue = controller->makeQueue(hero(), x, y, fuzzy, staticsId, mirror);
 			if (queue) {
 				if (queue->getCount()) {
 					interruptManQueue();
@@ -964,7 +1006,7 @@ bool FPController::onMouseLKeyUp(uint32 id, float x, float y) {
 	return handled;
 }
 
-// CFPController::OnMessage; not ported: INVENTORY_ITEM_INC / DEC_COUNTER, CHEATER_*, the tutorial
+// CFPController::OnMessage; not ported: INVENTORY_ITEM_INC / DEC_COUNTER, the tutorial
 void FPController::onMessage(const Common::String &message, const Common::String &param, MessageQueue *queue) {
 	if (message == "MSG_LIFT_CLICKBUTTON") {
 		g_ngi->lift().onClickButton();
@@ -1008,6 +1050,8 @@ void FPController::onMessage(const Common::String &message, const Common::String
 		onInteractPrestart();
 	} else if (message == "INTERACT_ENDED") {
 		onInteractEnded(param, queue);
+	} else if (message == "CHEATER_ENABLED" || message == "CHEATER_DISABLED") {
+		enableArcadeButton(g_ngi->debugger().isCheater());
 	} else if (message == "REFRESH_INVENTORY") {
 		g_ngi->_inventory->setItemsState(0);
 	}
@@ -1068,7 +1112,7 @@ void FPController::onInteractStarted(const Common::String &interactionId, Messag
 			nextIndex = queue->getCurCommandNum();
 	}
 	Command *goMctl = nextIndex < (int)queue->getCount() ? queue->getCommandByIndex(nextIndex) : nullptr;
-	const Common::Point heroPos = interact->getHeroPos();
+	const Vector2 heroPos = interact->getHeroPos();
 	if (!goMctl || goMctl->_args.getValOrDefault("type") != "GO_MCTL") {
 		goMctl = new Command(0, kCmdUser, 0, 0, 0, 0, 1, 0, 0, 0);
 		goMctl->_messageName = "GO_MCTL";
@@ -1087,7 +1131,7 @@ void FPController::onInteractStarted(const Common::String &interactionId, Messag
 	GameObject *object = interact->getObject();
 	_interactObjectId = object ? object->_id : 0;
 	g_ngi->_noActionLogger->_time = 0;
-	debugC(1, kDebugInfo, "INFO t %u INTERACTION %s started: the hero goes to %d,%d (statics %d), queue %d", g_system->getMillis(), interactionId.c_str(), heroPos.x, heroPos.y,
+	debugC(1, kDebugInfo, "INFO t %u INTERACTION %s started: the hero goes to %g,%g (statics %d), queue %d", g_system->getMillis(), interactionId.c_str(), heroPos.x, heroPos.y,
 		interact->_heroStaticId, queue->_id);
 }
 

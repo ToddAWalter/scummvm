@@ -32,6 +32,9 @@
 #include "ngi/messages.h"
 #include "ngi/interaction.h"
 #include "ngi/motion.h"
+#include "ngi/pathmanager.h"
+#include "ngi/scene.h"
+#include "ngi/xmlnode.h"
 
 #include "ngi/fullpipe/constants.h"
 #include "ngi/fullpipe/objectnames.h"
@@ -113,6 +116,75 @@ AniObject::AniObject() {
 	_field_96 = 0;
 	_messageNum = 0;
 	_objtype = kObjTypeStaticANIObject;
+}
+
+AniObject::AniObject(Scene *scene) : AniObject() {
+	_scene = scene;
+	_title = "empty";
+	_sceneId = scene->_sceneId;
+}
+
+// std::map<unsigned int, CStatics *>::insert: ascending by id, the first of equal ids stays
+static bool insertStatics(Common::Array<Statics *> &list, Statics *item) {
+	uint index = 0;
+	while (index < list.size() && static_cast<uint16>(list[index]->_staticsId) < static_cast<uint16>(item->_staticsId))
+		index++;
+	if (index < list.size() && list[index]->_staticsId == item->_staticsId)
+		return false;
+	list.insert_at(index, item);
+	return true;
+}
+
+// std::map<unsigned int, CMovement *>::insert
+static bool insertMovement(Common::Array<Movement *> &list, Movement *item) {
+	uint index = 0;
+	while (index < list.size() && static_cast<uint16>(list[index]->_id) < static_cast<uint16>(item->_id))
+		index++;
+	if (index < list.size() && list[index]->_id == item->_id)
+		return false;
+	list.insert_at(index, item);
+	return true;
+}
+
+// CAniObject::Init (F29FC)
+void AniObject::init(const XmlNode &node) {
+	initVisible(node);
+	for (uint i = 0; i < node.childCount(); i++) {
+		const Common::String &name = node[i].name();
+		if (name == "STATICS") {
+			Common::ScopedPtr<Statics> statics(new Statics(_scene, _id));
+			statics->init(node[i]);
+			if (insertStatics(_staticsList, statics.get()))
+				statics.release();
+		} else if (name == "MOVEMENT") {
+			Common::ScopedPtr<Movement> movement(new Movement(_scene, _id));
+			movement->init(node[i]);
+			movement->_prevStatic = getStatic(movement->_prevStaticId);
+			movement->_nextStatic = getStatic(movement->_nextStaticId);
+			if (!movement->_prevStatic || !movement->_nextStatic)
+				error("Missing statics for movement '%s' of %s", movement->_title.c_str(), _title.c_str());
+			// the Windows layout: the end statics closes the phases and its step the offsets
+			movement->_phases.push_back(movement->_nextStatic);
+			movement->_framePosOffsets.push_back(Common::Point(movement->_nextStepX, movement->_nextStepY));
+			movement->updateCurrDynamicPhase();
+			if (insertMovement(_movements, movement.get()))
+				movement.release();
+		}
+	}
+	if (_staticsList.empty())
+		error("Missing initial statics for animation %s", _title.c_str());
+	// +160 = 0: no movement runs
+	const bool mirror = (_flags & 8) != 0;
+	if (node.checkAttr("static"))
+		setStatic(static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("static", ""))), mirror);
+	else
+		setStatic(_staticsList[0]->_staticsId, mirror);
+	if (node.checkAttr("movement") || _movements.empty())
+		_lastMovementId = g_ngi->_gameProject->_objectIds.find(node.attrStr("movement", ""));
+	else
+		_lastMovementId = static_cast<uint16>(_movements[0]->_id);
+	if (!_statics)
+		error("Missing initial statics for animation %s", _title.c_str());
 }
 
 AniObject::~AniObject() {
@@ -1143,7 +1215,8 @@ bool AniObject::updateAnimation(int counterdiff) {
 		return true;
 	}
 
-	if (_statics && _messageQueueId) {
+	// CAniObject::Update (F2D7C) has no countdown of a queue on a standing object
+	if (g_ngi->_gameVersion < 201509 && _statics && _messageQueueId) {
 		if (_statics->_countdown) {
 			_statics->_countdown--;
 			return false;
@@ -2257,6 +2330,24 @@ Statics::Statics() {
 	_data = nullptr;
 }
 
+Statics::Statics(Scene *scene, int aniId) : Statics() {
+	_scene = scene;
+	_aniId = aniId;
+}
+
+// CStatics::Init (EF69C)
+void Statics::init(const XmlNode &node) {
+	_serializable = node.attrBool("serializable", true); // CGObject::Init
+	_staticsId = static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("id", ""))); // CGameObject::Init
+	_objectFlags = node.attrInt("flags", 0);
+	_staticsName = node.attrStr("title", "empty");
+	_locale = node.attrBool("locale", false);
+	createTexture(*this, PathManager::makeStaticsPath(_scene->_sceneId, _aniId, _staticsId, _locale));
+	// the offset of the texture is kept as the anchor of the Windows code
+	_someX = -static_cast<int>(node.attrFloat("x", 0.0f));
+	_someY = -static_cast<int>(node.attrFloat("y", 0.0f));
+}
+
 Statics::Statics(Statics *src, bool reverse) : Phase(src, reverse) {
 	_staticsId = src->_staticsId;
 
@@ -2330,6 +2421,50 @@ Movement::Movement() {
 	_currMovement = nullptr;
 	_counter = 0;
 	_loopDelay = 83;
+}
+
+Movement::Movement(Scene *scene, int aniId) : Movement() {
+	_scene = scene;
+	_title = "empty";
+	_aniId = aniId;
+}
+
+// CMovement::Init (F0618)
+void Movement::init(const XmlNode &node) {
+	GameObject::init(node);
+	if (node.checkAttr("nIdNext")) {
+		_nextStaticId = static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("nIdNext", "")));
+	} else {
+		warning("Can't found next static for movement.");
+		_nextStaticId = -1;
+	}
+	if (node.checkAttr("nIdPrev")) {
+		_prevStaticId = static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("nIdPrev", "")));
+	} else {
+		warning("Can't found prev static for movement.");
+		_prevStaticId = -1;
+	}
+	_prevStepX = static_cast<int>(node.attrFloat("nPrevStepX", 0.0f));
+	_prevStepY = static_cast<int>(node.attrFloat("nPrevStepY", 0.0f));
+	_nextStepX = static_cast<int>(node.attrFloat("nNextStepX", 0.0f));
+	_nextStepY = static_cast<int>(node.attrFloat("nNextStepY", 0.0f));
+	_mirrorPrev = node.attrBool("mirrorPrev", false);
+	_mirrorNext = node.attrBool("mirrorNext", false);
+	_loopDelay = node.attrInt("dwLoopDelay", 42);
+	_dxt = node.attrBool("dxt", false);
+	_link = node.attrBool("link", true);
+	for (uint i = 0; i < node.childCount(); i++) {
+		if (node[i].name() != "PHASE")
+			continue;
+		Phase *phase = new Phase(node[i], _scene->_sceneId, _aniId, _id, i, _dxt, _locale);
+		_phases.push_back(phase);
+		_framePosOffsets.push_back(Common::Point(phase->_x, phase->_y));
+	}
+	_cycled = false;
+	_reverse = false;
+	_timerRuns = true;
+	_slideX = 0.0f;
+	_slideY = 0.0f;
 }
 
 Movement::~Movement() {
@@ -2670,20 +2805,6 @@ Common::Point Movement::getMovementSize(int idx, int dynidx) {
 	setPos(oldox, oldoy);
 
 	return p;
-}
-
-void Movement::getCenterDisplacement(float &dx, float &dy) const {
-	// XML steps move texture origins, the Android motion graph measures center to center
-	const Dims prev = _prevStatic->getDimensions();
-	const Dims next = _nextStatic->getDimensions();
-	dx = _prevStepX + (next.x - prev.x) * 0.5f;
-	dy = _prevStepY + (next.y - prev.y) * 0.5f;
-	// the start uses the previous step instead of frame zero's offset; the last offset
-	// is the step into the end statics
-	for (uint i = 1; i < _framePosOffsets.size(); ++i) {
-		dx += _framePosOffsets[i].x;
-		dy += _framePosOffsets[i].y;
-	}
 }
 
 void Movement::setAlpha(int alpha) {
@@ -3215,6 +3336,24 @@ Phase::Phase() {
 	_data = nullptr;
 }
 
+// CPhase::CPhase (EF508)
+Phase::Phase(const XmlNode &node, int sceneId, int aniId, int movementId, int index, bool dxt, bool locale) : Phase() {
+	createTexture(*this, PathManager::makePhasePath(sceneId, aniId, movementId, index, locale));
+	_flags = node.attrInt("flags", 0);
+	_x = static_cast<int>(node.attrFloat("x", 0.0f));
+	_y = static_cast<int>(node.attrFloat("y", 0.0f));
+	_soundId = 0;
+	const Common::String sound = node.attrStr("sound", "");
+	if (!sound.empty()) {
+		_soundId = static_cast<uint16>(g_ngi->_gameProject->_objectIds.find(sound.c_str()));
+		_loopSound = node.attrBool("cycled", false);
+	}
+	_delayMs = node.attrInt("delay", 0);
+	_delayRelative = node.attrInt("delayRelative", 0);
+	if (node.checkChild("COMMAND"))
+		_command.reset(createCommandFromXml(node.child("COMMAND")));
+}
+
 Phase::Phase(Phase *src, bool reverse) {
 	_field_7C = src->_field_7C;
 	_field_7E = 0;
@@ -3254,6 +3393,11 @@ Phase::Phase(Phase *src, bool reverse) {
 
 		_someX = src->_someX;
 		_someY = src->_someY;
+		// CPhase::CPhase(CPhase *) (EF3B4) copies the offset +4/+8
+		if (g_ngi->_gameVersion >= 201509) {
+			_x = src->_x;
+			_y = src->_y;
+		}
 	}
 
 	_rect = src->_rect;

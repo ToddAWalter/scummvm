@@ -35,6 +35,8 @@ namespace NGI {
 
 class Phase;
 class Movement;
+class Scene;
+class XmlNode;
 struct PicAniInfo;
 
 typedef Common::Point Dims;
@@ -192,6 +194,12 @@ class GameObject : public CObject {
 	float _y;
 	float _z;
 	int _field_20;
+	/** CGameObject +20 (the XML objects): the scene that made the object */
+	Scene *_scene = nullptr;
+	/** CGObject +4, XML "serializable" */
+	bool _serializable = true;
+	/** CGameObject +36, XML "locale": the resources are in res_<language> */
+	bool _locale = false;
 
 	// Android CVisibleObject drawing state (CTexture::Render parameters), see RenderParams
 	float _rotation = 0.0f; // radians; XML rot, MoveToRotate, CExit::SetAngle
@@ -208,8 +216,15 @@ class GameObject : public CObject {
 
   public:
 	GameObject();
+	/** CGameObject::CGameObject (F0484) */
+	explicit GameObject(Scene *scene);
 	GameObject(GameObject *src);
 	~GameObject() override;
+
+	/** CGObject::Init (FE930), CGameObject::Init (EF26C) */
+	virtual void init(const XmlNode &node);
+	/** CVisibleObject::Init (127218) */
+	void initVisible(const XmlNode &node);
 
 	virtual Common::String toXML();
 	bool load(MfcArchive &file) override;
@@ -236,6 +251,7 @@ class GameObject : public CObject {
 	void stopMoveTo();
 	/** CVisibleObject::GetSize: the size of the drawn part of the texture, scale not applied */
 	Common::Point getSize() const;
+	Vector2 getSizeF() const;
 	/** CVisibleObject::GetCenter / SetCenter: the center of the texture window */
 	Common::Point getCenter() const;
 	void setCenter(Common::Point center);
@@ -261,9 +277,14 @@ class GameObject : public CObject {
 class PictureObject : public GameObject {
 public:
 	PictureObject();
+	/** CPictureObject::CPictureObject (119E64) */
+	explicit PictureObject(Scene *scene);
 	~PictureObject();
 
 	PictureObject(PictureObject *src);
+
+	/** CPictureObject::Init (11A0E4) */
+	void init(const XmlNode &node) override;
 
 	virtual bool load(MfcArchive &file, bool bigPicture);
 	bool load(MfcArchive &file) override { assert(0); return false; } // Disable base class
@@ -295,7 +316,10 @@ private:
 /** CGridObject (XML GRIDOBJECT): an invisible hit rectangle, found by id (GD_SC3_LIFT, ...) */
 class GridObject : public PictureObject {
 public:
-	GridObject(int width, int height);
+	/** CGridObject::CGridObject (FF738) */
+	explicit GridObject(Scene *scene);
+	/** CGridObject::Init (FF798) */
+	void init(const XmlNode &node) override;
 };
 
 class Background : public CObject {

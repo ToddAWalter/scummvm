@@ -171,6 +171,10 @@ class Command : public Message {
 	void setf3c(int val);
 };
 
+class XmlNode;
+/** The command of an XML node (CCommand::CCommand 10EDBC), nullptr for one that is dropped */
+Command *createCommandFromXml(const XmlNode &node);
+
 class ExCommand2 : public Command {
  public:
 	PointList _points;
@@ -221,6 +225,9 @@ class MessageQueue : public CObject {
 	int _state = 0;
 	/** +56: the current command, -1 when not running; the commands stay in the queue */
 	int _curIndex = -1;
+	/** CGObject +4, XML "serializable", and CGameObject +36, XML "locale" */
+	bool _serializable = true;
+	bool _locale = false;
 
   private:
 	Common::List<Command *> _commands;
@@ -230,6 +237,10 @@ class MessageQueue : public CObject {
 	MessageQueue(int dataId);
 	/** CMessageQueue::CMessageQueue(scene, deleteAfter, interruptState) (10C900) */
 	MessageQueue(Scene *scene, bool deleteAfter, int interruptState);
+	/** CMessageQueue::Init (10FFE0) */
+	void init(const XmlNode &node);
+	/** CMessageQueue::CheckId (10C72A): a queue without an id takes this one */
+	void checkId(uint id);
 	MessageQueue(MessageQueue *src, int parId, int field_38);
 	~MessageQueue() override;
 

@@ -27,6 +27,8 @@
 namespace NGI {
 
 class Command;
+class Scene;
+class XmlNode;
 
 class StepArray : public CObject {
 	int _currPointIndex;
@@ -81,6 +83,8 @@ class Phase : public StaticPhase {
 
   public:
 	Phase();
+	/** CPhase::CPhase (EF508): the PHASE node of a movement */
+	Phase(const XmlNode &node, int sceneId, int aniId, int movementId, int index, bool dxt, bool locale);
 	Phase(Phase *src, bool reverse);
 	void setCurrent(int objectId, bool load, bool silent);
 	void execCmd();
@@ -97,10 +101,20 @@ class Statics : public Phase {
  	int16 _staticsId;
 	Common::String _staticsName;
 	Texture _picture;
+	/** the CGameObject part of CStatics: +20, +84 (the animation), +4, +8, +36 */
+	Scene *_scene = nullptr;
+	int _aniId = 0;
+	bool _serializable = true;
+	int _objectFlags = 0;
+	bool _locale = false;
 
   public:
 	Statics();
+	/** CStatics::CStatics (F0500) */
+	Statics(Scene *scene, int aniId);
 	Statics(Statics *src, bool reverse);
+	/** CStatics::Init (EF69C); the offset is kept negated in _someX, _someY */
+	void init(const XmlNode &node);
 
 	bool load(MfcArchive &file) override;
 	void init() override;
@@ -132,6 +146,11 @@ class Movement : public GameObject {
 	/** CMovement +80, +84 (>= 201509): the slide, for the phases with the flag 1 (x) or 2 (y) */
 	float _slideX = 0.0f;
 	float _slideY = 0.0f;
+	/** CMovement +40, +44: nIdPrev, nIdNext, resolved by CAniObject::Init */
+	int _prevStaticId = -1;
+	int _nextStaticId = -1;
+	/** CMovement +112: the id of the animation */
+	int _aniId = 0;
 	int _prevStepX;
 	int _prevStepY;
 	int _nextStepX;
@@ -152,7 +171,12 @@ class Movement : public GameObject {
 
   public:
 	Movement();
+	/** CMovement::CMovement (F053C) */
+	Movement(Scene *scene, int aniId);
 	~Movement() override;
+
+	/** CMovement::Init (F0618); CAniObject::Init adds the end statics */
+	void init(const XmlNode &node) override;
 
 	Movement(Movement *src, AniObject *ani);
 	Movement(Movement *src, int *flag1, int flag2, AniObject *ani);
@@ -169,7 +193,6 @@ class Movement : public GameObject {
 	Common::Point getCenterMovementSize(int idx, int dynidx);
 	/** CMovement::GetMovementSize (EFEC2) in floats */
 	Vector2 getCenterMovementSizeF(int idx, int dynidx);
-	void getCenterDisplacement(float &dx, float &dy) const;
 	/** CMovement::GetStepToFrame (EF05E) */
 	void getStepToFrame(int frame, float &dx, float &dy) const;
 
@@ -242,8 +265,13 @@ public:
 
 public:
 	AniObject();
+	/** CAniObject::CAniObject (F08B8) */
+	explicit AniObject(Scene *scene);
 	~AniObject() override;
 	AniObject(AniObject *src);
+
+	/** CAniObject::Init (F29FC) */
+	void init(const XmlNode &node) override;
 
 	/** the Windows view of the position, the pivot (_x/_y hold the top left from 201509) */
 	int pivotX() const override;

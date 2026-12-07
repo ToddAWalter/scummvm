@@ -25,6 +25,7 @@
 #include "audio/mixer.h"
 #include "common/scummsys.h"
 #include "common/events.h"
+#include "common/hash-str.h"
 #include "common/keyboard.h"
 #include "common/ptr.h"
 #include "common/random.h"
@@ -65,6 +66,8 @@ enum {
 	kDebugSkipIntro,
 	kDebugNoRandom,
 	kDebugSplash,
+	kDebugFrameTimes,
+	kDebugClock,
 };
 
 enum NGIActions {
@@ -116,6 +119,7 @@ class PhysMaterials;
 class PhysRegistrator;
 class ArcadeInterface;
 class MessageQueueBuilder;
+class Debugger;
 class BitmapFont;
 class TextContainer;
 class CatalogManager;
@@ -173,6 +177,9 @@ enum {
 	kWideMargin = 133
 };
 
+/** The AKeyEvent_getKeyCode value of a desktop key (0: unused); GUI and controllers get these */
+uint32 androidKeyCode(Common::KeyCode key);
+
 class NGIEngine : public ::Engine {
 protected:
 
@@ -210,8 +217,12 @@ public:
 	ArcadeInterface &arcadeInterface();
 	/** CSingleton<CMessageQueueBuilder>::GetInst (191AC8): created when first needed */
 	MessageQueueBuilder &messageQueueBuilder();
+	/** CSingleton<CDebugger>::GetInst (FC990): created when first needed */
+	Debugger &debugger();
 	/** CTextContainer::GetText: the string of the game language (empty when there is none) */
 	Common::String getText(const Common::String &id);
+	/** CTextContainer::GetTextNode (1255D8): the attributes of the children of the TEXT */
+	const Common::Array<Common::StringMap> &getTextNode(const Common::String &id);
 	/** CFontController::GetFont: the font file of res_<locale>/Fonts, loaded once; null on failure */
 	const BitmapFont *getFont(const Common::String &name);
 	Common::Platform getPlatform() const;
@@ -353,6 +364,7 @@ public:
 	Common::ScopedPtr<Map> _map;
 	Common::ScopedPtr<ArcadeInterface> _arcadeInterface;
 	Common::ScopedPtr<MessageQueueBuilder> _messageQueueBuilder;
+	Common::ScopedPtr<Debugger> _debugger;
 	Common::ScopedPtr<ChapterManager> _chapterManager;
 	/** CSingleton<CStateManager>: objstates.xml (201509 and later), null in older builds */
 	Common::ScopedPtr<StateManager> _stateManager;
@@ -379,6 +391,7 @@ public:
 	void initMap();
 	void updateMap(PreloadItem *pre);
 	void updateMapPiece(int mapId, int update);
+	void drawFrame(byte brightness);
 	Common::Error updateScreen(uint32 elapsed, byte &brightness, bool redraw);
 
 	void freeGameLoader();
@@ -487,6 +500,10 @@ public:
 	void renderSceneStack();
 	/** CGame::OnMouse*, OnKeyUp for the current scene of a stack with dialogs */
 	bool handleSceneStackEvent(const Common::Event &event);
+	/** CGame::OnKeyDown (FC9C8), OnChar (FCA34), OnKeyUp (FCA84): Android key codes */
+	void onKeyDown(uint32 key);
+	void onChar(char ch);
+	void onKeyUp(uint32 key);
 	/** A dialog is shown over the scene: a modal object, or (Android) a scene pushed on the stack */
 	bool isDialogShown() const { return _modalObject || _sceneStack.size() > 1; }
 	void setSceneMusicParameters(GameVar *var);

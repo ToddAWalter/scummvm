@@ -29,6 +29,7 @@
 #include "ngi/gameloader.h"
 #include "ngi/statics.h"
 #include "ngi/motion.h"
+#include "ngi/xmlnode.h"
 
 namespace NGI {
 
@@ -81,6 +82,11 @@ bool canInteractAny(GameObject *obj1, GameObject *obj2, int invId) {
 InteractionController::~InteractionController() {
 	Common::for_each(_interactions.begin(), _interactions.end(), Common::DefaultDeleter<Interact>());
 	removeMessageHandler(124, -1);
+}
+
+// CInteractionController::AddInteract(CXmlNode &, CScene *) (107BFC)
+void InteractionController::addInteract(const XmlNode &node, Scene *scene) {
+	addInteract(new Interact(scene, node, _cursor));
 }
 
 // CInteractionController::AddInteract(CInteract *) (107988)
@@ -522,6 +528,60 @@ Interact::Interact() {
 	_sceneId = -1;
 }
 
+// CInteract::CInteract(scene, node, cursor) (106010)
+Interact::Interact(Scene *scene, const XmlNode &node, int cursor) {
+	_objectId = 0;
+	_heroId = 0;
+	_objectStaticId = 0;
+	_cursorObjectId = 0;
+	_objectState2 = 0;
+	_objectState1 = 0;
+	_flags = 0;
+	_heroOffsetY = 0;
+	_heroOffsetX = 0;
+	_heroStaticId = 0;
+	_weight = 0;
+	_sceneId = scene->_sceneId;
+	ObjectIdList &ids = g_ngi->_gameProject->_objectIds;
+	if (*node.attrStr("hero", "")) {
+		_heroId = static_cast<int16>(ids.find(node.attrStr("hero", "")));
+		_heroSceneId = static_cast<int16>(ids.find(node.attrStr("heroScene", "")));
+		_heroOffsetX = static_cast<int>(node.attrFloat("x", 0.0f));
+		_heroOffsetY = static_cast<int>(node.attrFloat("y", 0.0f));
+		_heroStaticId = static_cast<int16>(ids.find(node.attrStr("heroStatic", "")));
+		_heroMirror = node.attrBool("heroMirror", false);
+	}
+	_copy = node.attrInt("copy", 0);
+	_objectId = static_cast<int16>(ids.find(node.attrStr("object", "")));
+	if (_objectId == 0)
+		debugC(1, kDebugXML, "Error during creating interact. Object not found.");
+	if (*node.attrStr("static", ""))
+		_objectStaticId = static_cast<int16>(ids.find(node.attrStr("static", "")));
+	_cursor = node.attrInt("cursor", cursor);
+	_actionName = node.attrStr("id", "");
+	_messageQueue = scene->addInteractionQueue(node, this);
+	Command *ended = new Command(0, kCmdMessage, 0, 0, 0, 0, 0, 0, 0, 0);
+	ended->_messageName = "INTERACT_ENDED";
+	ended->_args["msg"] = "INTERACT_ENDED";
+	ended->_args["param"] = _actionName;
+	ended->_excFlags = 2;
+	_messageQueue->addCommandToEnd(ended);
+	_weight = _weightOriginal = node.attrInt("ves", 0);
+	_activity = _activityOriginal = node.attrFloat("act", 1.0f);
+	_importance = _importanceOriginal = node.attrFloat("importance", 0.0f);
+	_flags = node.attrInt("flags", 0);
+	const Common::String item = node.attrStr("curor_obj_id", "");
+	if (!item.empty()) {
+		// ANY_OBJECT is 0xFFFF in the original, -2 here
+		if (item == "ANY_OBJECT")
+			_cursorObjectId = -2;
+		else
+			_cursorObjectId = static_cast<int16>(ids.find(item.c_str()));
+	}
+	if (node.checkChild("DESCRIPTION"))
+		_description = node.child("DESCRIPTION").attrStr("str", "");
+}
+
 Interact::~Interact() {
 	// the queue of an Android interaction belongs to its scene (CScene::AddInteractionQueue)
 	if (g_ngi->_gameVersion >= 201509)
@@ -633,6 +693,29 @@ bool Interact::isOverlapping(AniObject *subj, GameObject *obj) {
 	return false;
 }
 
+Entrance::Entrance() : _sceneId(0), _id(0), _queueId(0), _heroId(0), _scene(nullptr), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+}
+
+Entrance::Entrance(int32 sceneId, int32 id, int32 queueId, int32 heroId)
+	: _sceneId(sceneId), _id(id), _queueId(queueId), _heroId(heroId), _scene(nullptr), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+}
+
+Entrance::Entrance(Scene *scene)
+	: _sceneId(scene->_sceneId), _id(0), _queueId(0), _heroId(0), _scene(scene), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+}
+
+// CEntrance::Init (120034)
+void Entrance::init(const XmlNode &node) {
+	// CGObject::Init (FE930), CGameObject::Init (EF26C)
+	_serializable = node.attrBool("serializable", true);
+	_id = g_ngi->_gameProject->_objectIds.find(node.attrStr("id", ""));
+	_flags = node.attrInt("flags", 0);
+	_title = node.attrStr("title", "empty");
+	_locale = node.attrBool("locale", false);
+	_queueId = g_ngi->_gameProject->_objectIds.find(node.attrStr("queue", ""));
+	_heroId = g_ngi->_gameProject->_objectIds.find(node.attrStr("hero", ""));
+}
+
 bool Entrance::load(MfcArchive &file) {
 	debugC(5, kDebugLoading, "Entrance::load()");
 
@@ -708,7 +791,20 @@ void InteractionController::getAllRunnableInteractions(Scene *scene, Common::Arr
 	}
 }
 
+// CInteractionController::FindInteraction(name, 0, 0) (106F58): scene, object, vector order
 Interact *InteractionController::findInteractionByName(const Common::String &name) {
+	if (g_ngi->_gameVersion >= 201509) {
+		for (const SceneInteractions &scene : _scenes) {
+			for (const ObjectInteractions &object : scene._objects) {
+				for (Interact *interaction : object._interacts) {
+					if (interaction->_actionName == name)
+						return interaction;
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	for (Interact *interaction : _interactions) {
 		if (interaction->_actionName == name)
 			return interaction;
@@ -775,10 +871,10 @@ bool Interact::canRun() {
 }
 
 // CInteract::GetHeroPos (105A9E)
-Common::Point Interact::getHeroPos() {
+Vector2 Interact::getHeroPos() {
 	AniObject *hero = getHero();
 	if (!_heroId || !hero)
-		return Common::Point(0, 0);
+		return Vector2();
 
 	hero->stopMovement();
 	const Vector2 heroCenter = hero->getCenterF();
@@ -816,8 +912,7 @@ Common::Point Interact::getHeroPos() {
 		result.x, result.y);
 	hero->setStatic(heroStatics, heroMirror);
 	hero->setCenterF(heroCenter.x, heroCenter.y);
-	// the original returns the float vector; the locked callers take an int point
-	return Common::Point(static_cast<int>(result.x), static_cast<int>(result.y));
+	return result;
 }
 
 static Command *interactMessage(const char *message, const Common::String &param) {

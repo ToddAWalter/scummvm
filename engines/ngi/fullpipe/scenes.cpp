@@ -557,13 +557,10 @@ void NGIEngine::sceneAutoScrolling() {
 // with the elapsed milliseconds in _param.
 void NGIEngine::updateSceneLogic(uint32 elapsed) {
 	testmode_update(elapsed);
-	// CInventoryController::OnUpdate runs the arcade interface
-	if (_arcadeInterface)
-		_arcadeInterface->update(elapsed);
 
 	// the controller is updated by Scene::update; it is made here at the first use of the scene
 	if (_currentScene)
-		sceneController(*_currentScene);
+		ensureSceneController(*_currentScene);
 
 	const MessageHandler *handler = getMessageHandlerById(2);
 	if (!handler || !_currentScene)
@@ -658,8 +655,14 @@ bool NGIEngine::doSetScene(const Entrance &entrance) {
 
 		clearGlobalMessageQueueList1();
 		removeMessageHandler(2, -1);
-		stopAllSounds(Sound::kSpeech);
-		stopAllSounds(Sound::kEffect);
+		if (_gameVersion >= 201509) {
+			// CGame::DoSetScene (FE430): CSoundManager::StopAllSoundsByFlag over all sounds
+			_soundManager.stopAllSoundsByFlag(Sound::kSpeech);
+			_soundManager.stopAllSoundsByFlag(Sound::kEffect);
+		} else {
+			stopAllSounds(Sound::kSpeech);
+			stopAllSounds(Sound::kEffect);
+		}
 		_currSoundListCount = 0;
 		if (scene->_soundList)
 			_currSoundList1[_currSoundListCount++] = scene->_soundList.get();
@@ -689,7 +692,7 @@ bool NGIEngine::doSetScene(const Entrance &entrance) {
 		_sceneStack.clear();
 		_sceneStack.push_back(scene);
 		scene->_currentEntranceId = entrance._id;
-		FPController &controller = sceneController(*scene);
+		ISceneController &controller = ensureSceneController(*scene);
 		scene->_shown = true; // CScene::OnShow
 		if (scene->_behaviorController)
 			scene->_behaviorController->attachAnimations(*scene);

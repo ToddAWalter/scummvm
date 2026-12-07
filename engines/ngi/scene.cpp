@@ -41,6 +41,7 @@
 #include "ngi/gameloader.h"
 #include "ngi/sound.h"
 #include "ngi/guimanager.h"
+#include "ngi/debugger.h"
 #include "ngi/inventory.h"
 #include "backends/keymapper/keymapper.h"
 
@@ -187,15 +188,92 @@ void NGIEngine::renderSceneStack() {
 	}
 }
 
+// The AKeyEvent_getKeyCode value of a desktop key (0: a key the game does not use)
+uint32 androidKeyCode(Common::KeyCode key) {
+	if (key >= Common::KEYCODE_a && key <= Common::KEYCODE_z)
+		return 29 + (key - Common::KEYCODE_a);
+	if (key >= Common::KEYCODE_0 && key <= Common::KEYCODE_9)
+		return 7 + (key - Common::KEYCODE_0);
+	if (key >= Common::KEYCODE_F1 && key <= Common::KEYCODE_F12)
+		return 131 + (key - Common::KEYCODE_F1);
+	switch (key) {
+	case Common::KEYCODE_ESCAPE:
+	case Common::KEYCODE_AC_BACK:
+		return 4; // AKEYCODE_BACK
+	case Common::KEYCODE_BACKSPACE:
+		return 67; // AKEYCODE_DEL
+	case Common::KEYCODE_BACKQUOTE:
+		return 68; // AKEYCODE_GRAVE
+	case Common::KEYCODE_PLUS:
+	case Common::KEYCODE_KP_PLUS:
+		return 81; // AKEYCODE_PLUS
+	case Common::KEYCODE_AC_SEARCH:
+		return 84; // AKEYCODE_SEARCH
+	case Common::KEYCODE_AUDIONEXT:
+		return 87; // AKEYCODE_MEDIA_NEXT
+	case Common::KEYCODE_AUDIOFASTFORWARD:
+		return 90; // AKEYCODE_MEDIA_FAST_FORWARD
+	case Common::KEYCODE_RETURN:
+		return 66; // AKEYCODE_ENTER
+	case Common::KEYCODE_SPACE:
+		return 62; // AKEYCODE_SPACE
+	case Common::KEYCODE_TAB:
+		return 61; // AKEYCODE_TAB
+	case Common::KEYCODE_UP:
+		return 19; // AKEYCODE_DPAD_UP
+	case Common::KEYCODE_DOWN:
+		return 20; // AKEYCODE_DPAD_DOWN
+	case Common::KEYCODE_LEFT:
+		return 21; // AKEYCODE_DPAD_LEFT
+	case Common::KEYCODE_RIGHT:
+		return 22; // AKEYCODE_DPAD_RIGHT
+	default:
+		return 0;
+	}
+}
+
+// CGame::OnKeyDown (FC9C8): the scene, the inventory if enabled, CDebugger; no movie player here
+void NGIEngine::onKeyDown(uint32 key) {
+	if (Scene *scene = getCurrentScene())
+		scene->onKeyDown(key);
+	if (isInventoryEnabled())
+		_inventory->onKeyDown(key);
+	debugger().onKeyDown(key);
+}
+
+// CGame::OnChar (FCA34)
+void NGIEngine::onChar(char ch) {
+	if (Scene *scene = getCurrentScene())
+		scene->onChar(ch);
+	debugger().onChar(ch);
+}
+
+// CGame::OnKeyUp (FCA84)
+void NGIEngine::onKeyUp(uint32 key) {
+	if (Scene *scene = getCurrentScene())
+		scene->onKeyUp(key);
+	if (isInventoryEnabled())
+		_inventory->onKeyUp(key);
+	debugger().onKeyUp(key);
+}
+
 // CGame::OnMouse*, OnKeyUp: events go to the current scene; dialog back button = key 4 on Android
 bool NGIEngine::handleSceneStackEvent(const Common::Event &event) {
 	Scene *scene = getCurrentScene();
 	if (!scene)
 		return false;
 
+	// CGame::OnMouse*: while a scene is set (+28) the movie player gets the events
+	if (_sceneSetting) {
+		warning("STUB/untested: CMoviePlayer gets the events while a scene is set");
+		return false;
+	}
+
 	// CGame::OnMouse*: a hit inventory gets the event alone (CInventory::Hit), else scene, inventory
 	if (inventoryHitByMouseEvent(event)) {
-		sendInventoryMouseEvent(event);
+		// CGame::OnMouseRKeyUp (FC88C): the release is not passed on
+		if (event.type != Common::EVENT_RBUTTONUP)
+			sendInventoryMouseEvent(event);
 		return true;
 	}
 	bool handled = false;
@@ -213,29 +291,43 @@ bool NGIEngine::handleSceneStackEvent(const Common::Event &event) {
 		handled = scene->onMouseRKeyUp(0, event.mouse.x, event.mouse.y);
 		break;
 	case Common::EVENT_MOUSEMOVE:
-		handled = scene->onMouseMove(0, event.mouse.x, event.mouse.y);
+		scene->onMouseMove(0, event.mouse.x, event.mouse.y);
+		handled = true; // the original draws every frame: a still scene (SC_DBGMENU) shows the pointer and its selector
 		break;
 	case Common::EVENT_KEYDOWN:
-	case Common::EVENT_KEYUP:
-		// CScene::OnKeyDown / OnKeyUp / OnChar: the GUI elements only
+	case Common::EVENT_KEYUP: {
+		// CScene::OnKeyDown / OnKeyUp / OnChar: the GUI elements, then the controller
+		const uint32 key = androidKeyCode(event.kbd.keycode);
 		if (scene->_guiManager) {
 			if (event.type == Common::EVENT_KEYUP) {
-				scene->_guiManager->onKeyUp(event.kbd.keycode);
+				if (key)
+					scene->_guiManager->onKeyUp(key);
 			} else {
-				scene->_guiManager->onKeyDown(event.kbd.keycode);
+				if (key)
+					scene->_guiManager->onKeyDown(key);
 				if (event.kbd.ascii)
 					scene->_guiManager->onChar(event.kbd.ascii);
 			}
 		}
+		if (key) {
+			if (event.type == Common::EVENT_KEYUP)
+				onKeyUp(key);
+			else
+				onKeyDown(key);
+		}
+		if (event.type == Common::EVENT_KEYDOWN && event.kbd.ascii > 0 && event.kbd.ascii < 256)
+			onChar(static_cast<char>(event.kbd.ascii));
 		return false;
+	}
 	case Common::EVENT_CUSTOM_ENGINE_ACTION_END:
 		if (event.customType == kActionCloseDialog)
-			scene->onKeyUp(4); // AKEYCODE_BACK
+			onKeyUp(4); // AKEYCODE_BACK
 		return true;
 	default:
 		return false;
 	}
-	if (isInventoryEnabled())
+	// CGame::OnMouseRKeyUp (FC88C): the inventory gets the release only when the scene returns true
+	if (isInventoryEnabled() && (event.type != Common::EVENT_RBUTTONUP || handled))
 		sendInventoryMouseEvent(event);
 	return handled;
 }
@@ -657,6 +749,35 @@ void Scene::stopAllSounds() {
 		_soundList->getSoundByIndex(i).stop();
 }
 
+// The original keeps the pictures in a map by id | copy << 16 (CScene::AddPicture 122F5C)
+static uint32 pictureKey(const PictureObject *picture) {
+	return static_cast<uint16>(picture->_id) | (static_cast<uint32>(static_cast<uint16>(picture->_copyId)) << 16);
+}
+
+// CScene::GetFirstPictureObject (11F79C): the picture with the smallest key
+PictureObject *Scene::getFirstPictureObject() const {
+	PictureObject *first = nullptr;
+	for (PictureObject *picture : _pictureObjects) {
+		if (!first || pictureKey(picture) < pictureKey(first))
+			first = picture;
+	}
+	return first;
+}
+
+// CScene::GetNextPictureObject (11F7B8): the next key; none after the last or for a foreign picture
+PictureObject *Scene::getNextPictureObject(const PictureObject *picture) const {
+	bool found = false;
+	PictureObject *next = nullptr;
+	for (PictureObject *candidate : _pictureObjects) {
+		if (candidate == picture) {
+			found = true;
+		} else if (pictureKey(candidate) > pictureKey(picture) && (!next || pictureKey(candidate) < pictureKey(next))) {
+			next = candidate;
+		}
+	}
+	return found ? next : nullptr;
+}
+
 PictureObject *Scene::findPictureObjectById(int objId, int flags) {
 	for (uint i = g_ngi->_gameVersion >= 201509 ? 0 : 1; i < _pictureObjects.size(); i++) {
 		if (_pictureObjects[i]->_id == objId && _pictureObjects[i]->_copyId == flags)
@@ -942,21 +1063,25 @@ MessageQueue *Scene::findQueueById(int id) {
 	return nullptr;
 }
 
-// CScene::AddInteractionQueue(CXmlNode &, CInteract *) (1227AE): CMessageQueue(scene, false, 1),
-// id = scene counter (CheckId); the interrupt state is set when the node is complete
-MessageQueue *Scene::addInteractionQueue(Interact *interact) {
-	MessageQueue *queue = new MessageQueue(this, false, -1);
+// CScene::AddInteractionQueue(CXmlNode &, CInteract *) (1227AE)
+MessageQueue *Scene::addInteractionQueue(const XmlNode &node, Interact *interact) {
+	MessageQueue *queue = new MessageQueue(this, false, 1);
+	queue->init(node);
+	queue->checkId(_interactionQueueCounter);
 	queue->_interact = interact;
 	_interactionQueues.push_back(queue);
+	_interactionQueueCounter++;
 	return queue;
 }
 
 // CScene::AddInteractionQueue(CMessageQueue *, CInteract *) (12280A)
 MessageQueue *Scene::addInteractionQueue(MessageQueue *source, Interact *interact) {
 	MessageQueue *queue = new MessageQueue(source, 0, 0);
+	queue->checkId(_interactionQueueCounter);
 	queue->_scene = this;
 	queue->_interact = interact;
 	_interactionQueues.push_back(queue);
+	_interactionQueueCounter++;
 	return queue;
 }
 
@@ -1556,6 +1681,18 @@ void Scene::message(const Common::String &name, const Common::String &param, Mes
 	}
 }
 
+// CScene::OnKeyDown: the controller (CDialogController::OnKeyDown is not ported)
+void Scene::onKeyDown(uint32 key) {
+	if (_controller)
+		_controller->onKeyDown(key);
+}
+
+// CScene::OnChar
+void Scene::onChar(char ch) {
+	if (_controller)
+		_controller->onChar(ch);
+}
+
 // CScene::OnKeyUp: the controller
 void Scene::onKeyUp(uint32 key) {
 	if (_controller)
@@ -1581,7 +1718,7 @@ void Scene::renderMiddleLayer() {
 	if (_controller)
 		_controller->onRender(Common::Point(_x, _y));
 	if (_guiManager)
-		_guiManager->render(g_ngi->_backgroundSurface);
+		_guiManager->render(g_ngi->_backgroundSurface, Vector2{ _x, _y });
 	if (_physListener)
 		_physListener->render(); // CPhysListener::Render does nothing, objects draw themselves
 }
@@ -1780,8 +1917,10 @@ bool Scene::update(int counterdiff) {
 				if (_roamingPictures[i]->_objectFlags & 2)
 					_roamingPictures[i]->updateMoveTo(counterdiff);
 			}
-			for (uint i = 0; i < _renderableAnis.size(); i++)
-				changed |= _renderableAnis[i]->update(counterdiff);
+			for (uint i = 0; i < _renderableAnis.size(); i++) {
+				if (_renderableAnis[i]->_objectFlags & 2)
+					changed |= _renderableAnis[i]->update(counterdiff);
+			}
 			if (_controller)
 				_controller->onUpdate(counterdiff);
 			if (_physListener)

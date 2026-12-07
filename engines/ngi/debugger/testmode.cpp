@@ -28,6 +28,7 @@
 #include "common/tokenizer.h"
 
 #include "ngi/ngi.h"
+#include "ngi/determinism.h"
 #include "ngi/gameloader.h"
 #include "ngi/gfx.h"
 #include "ngi/inventory.h"
@@ -37,8 +38,10 @@
 #include "ngi/scene.h"
 #include "ngi/statics.h"
 #include "ngi/fullpipe/constants.h"
+#include "ngi/fullpipe/mobile/chaptermanager.h"
 #include "ngi/fullpipe/mobile/fpcontroller.h"
 #include "ngi/fullpipe/mobile/sc04controller.h"
+#include "ngi/fullpipe/mobile/taskmanager.h"
 #include "ngi/debugger/testmode.h"
 
 namespace NGI {
@@ -139,9 +142,82 @@ void moveTestRun(AniObject *ani, const Common::String &prefix, int variant, int 
 	debugC(1, kDebugInfo, "MT %s", line.c_str());
 }
 
+// the object as it was before the test; the cases rewrite statics, movement, flags, position, scale
+struct AniSnapshot {
+	Statics *statics;
+	Movement *movement;
+	int16 flags;
+	int objectFlags;
+	float x;
+	float y;
+	float z;
+	float scaleX;
+	float scaleY;
+	float rotation;
+	StepArray stepArray;
+	int targetFrame;
+	bool oldAni;
+	int lastMovementId;
+	int counter;
+	// the movement that runs when the test starts
+	int curFrame;
+	Phase *curPhase;
+	float movementX;
+	float movementY;
+	float slideX;
+	float slideY;
+	int movementCounter;
+	Movement *currMovement;
+
+	explicit AniSnapshot(const AniObject *ani)
+		: statics(ani->_statics), movement(ani->_movement), flags(ani->_flags), objectFlags(ani->_objectFlags), x(ani->topLeftXF()), y(ani->topLeftYF()), z(ani->_z),
+		  scaleX(ani->_scaleX), scaleY(ani->_scaleY), rotation(ani->_rotation), stepArray(ani->_stepArray), targetFrame(ani->_targetFrame),
+		  oldAni(ani->_oldAni), lastMovementId(ani->_lastMovementId), counter(ani->_counter), curFrame(0), curPhase(nullptr), movementX(0.0f),
+		  movementY(0.0f), slideX(0.0f), slideY(0.0f), movementCounter(0), currMovement(nullptr) {
+		if (movement) {
+			curFrame = movement->_curFrame;
+			curPhase = movement->_curPhase;
+			movementX = movement->_x;
+			movementY = movement->_y;
+			slideX = movement->_slideX;
+			slideY = movement->_slideY;
+			movementCounter = movement->_counter;
+			currMovement = movement->_currMovement;
+		}
+	}
+
+	void restore(AniObject *ani) const {
+		ani->_statics = statics;
+		ani->_movement = movement;
+		ani->_flags = flags;
+		ani->_objectFlags = objectFlags;
+		ani->setTopLeftF(x, y);
+		ani->_z = z;
+		ani->_scaleX = scaleX;
+		ani->_scaleY = scaleY;
+		ani->_rotation = rotation;
+		ani->_stepArray = stepArray;
+		ani->_targetFrame = targetFrame;
+		ani->_oldAni = oldAni;
+		ani->_lastMovementId = lastMovementId;
+		ani->_counter = counter;
+		if (movement) {
+			movement->_curFrame = curFrame;
+			movement->_curPhase = curPhase;
+			movement->_x = movementX;
+			movement->_y = movementY;
+			movement->_slideX = slideX;
+			movement->_slideY = slideY;
+			movement->_counter = movementCounter;
+			movement->_currMovement = currMovement;
+		}
+	}
+};
+
 void moveTestObject(AniObject *ani) {
 	const Common::String title = name(ani->_id);
 	const bool oldAni = ani->_oldAni;
+	const AniSnapshot snapshot(ani);
 	for (Movement *mov : ani->_movements) {
 		Statics *first = mov->_prevStatic ? mov->_prevStatic : mov->_nextStatic;
 		Statics *last = mov->_nextStatic ? mov->_nextStatic : mov->_prevStatic;
@@ -224,6 +300,10 @@ void moveTestObject(AniObject *ani) {
 			}
 		}
 	}
+
+	// the cases leave the object as the last one made it: put it back
+	snapshot.restore(ani);
+	debugC(1, kDebugInfo, "MTRESTORE %s statics %d movement %d at %g,%g flags %02x", title.c_str(), ani->_statics ? ani->_statics->_staticsId : 0, ani->_movement ? ani->_movement->_id : 0, ani->topLeftXF(), ani->topLeftYF(), ani->_flags);
 }
 
 void runMoveTest(const Common::String &what) {
@@ -346,6 +426,23 @@ void runSetup() {
 			const Common::String state = toGameEncoding(value.substr(colon + 1));
 			warning("TESTMODE: state %s = %s", value.substr(0, colon).c_str(), value.substr(colon + 1).c_str());
 			g_ngi->setState(object, g_ngi->getStateValue(object, state.c_str()));
+		} else if (key == "type") {
+			// type=WORD: the characters go to CGame::OnChar like typed ones (type=cheater)
+			for (uint i = 0; i < value.size(); i++)
+				g_ngi->onChar(value[i]);
+		} else if (key == "key") {
+			// key=CODE: an Android key code is pressed and released (4 back, 68 grave = the debug scene);
+			// keydown=CODE and keyup=CODE do one half (132 = F2 steps the wait mode)
+			g_ngi->onKeyDown(atoi(value.c_str()));
+			g_ngi->onKeyUp(atoi(value.c_str()));
+		} else if (key == "keydown") {
+			g_ngi->onKeyDown(atoi(value.c_str()));
+		} else if (key == "keyup") {
+			g_ngi->onKeyUp(atoi(value.c_str()));
+		} else if (key == "shotnow") {
+			testShotNow();
+		} else if (key == "shotnext") {
+			testShotNext();
 		} else if (key == "movetest") {
 			runMoveTest(value);
 		} else if (key == "watchpos") {
@@ -360,6 +457,14 @@ void runSetup() {
 		} else if (key == "item") {
 			warning("TESTMODE: item %s", value.c_str());
 			g_ngi->_inventory->addItem(value, 1);
+		} else if (key == "task") {
+			// task=ID: its chapter becomes the active one (a scene boot has none) and the task is activated
+			Task *task = g_ngi->_taskManager->findTask(value);
+			warning("TESTMODE: task %s%s", value.c_str(), task ? "" : " is unknown");
+			if (task) {
+				g_ngi->_chapterManager->setActiveChapter(task->_enableChapter);
+				g_ngi->_taskManager->activateTask(task);
+			}
 		} else if (key == "scroll") {
 			int x = 0;
 			int y = 0;
@@ -410,6 +515,7 @@ int g_spot = 0;
 int g_idleFrames = 0;
 uint32 g_elapsed = 0;
 uint g_lastHeroState = 0;
+int g_lastCameraX = -99999;
 uint g_lastEaterState = 0;
 
 const Spot *findSpot(int sceneId, int spot) {
@@ -524,6 +630,22 @@ void testmode_update(uint32 elapsed) {
 	g_frame++;
 	g_elapsed = elapsed;
 
+	// --start-movie=dumpload=DIR: before anything else runs in the first update
+	if (g_frame == 1 && ConfMan.hasKey("start_movie")) {
+		Common::StringTokenizer actions(ConfMan.get("start_movie"), ";");
+		while (!actions.empty()) {
+			const Common::String action = actions.nextToken();
+			if (action.hasPrefix("dumpload=")) {
+				runLoadDump(action.substr(9));
+				return;
+			}
+			if (action.hasPrefix("xmlcheck=")) {
+				runXmlCheck(action.substr(9));
+				return;
+			}
+		}
+	}
+
 	AniObject *hero = g_ngi->_aniMan;
 
 	// --debugflags=info: a log line whenever Dude's movement or phase changes
@@ -532,6 +654,10 @@ void testmode_update(uint32 elapsed) {
 		testmode_getInfo(info);
 		const Common::String state = heroState(info);
 		const uint stateHash = Common::hashit(state.c_str());
+		if (info.camera.x != g_lastCameraX) {
+			g_lastCameraX = info.camera.x;
+			debugC(1, kDebugInfo, "INFO f %d t %u CAMERA %d,%d", g_frame, g_system->getMillis(), info.camera.x, info.camera.y);
+		}
 		if (stateHash != g_lastHeroState) {
 			g_lastHeroState = stateHash;
 			debugC(1, kDebugInfo, "INFO f %d t %u scene %d %s", g_frame, g_system->getMillis(), info.sceneId, state.c_str());
