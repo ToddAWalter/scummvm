@@ -24,6 +24,7 @@
 
 #include "common/ptr.h"
 
+#include "ngi/gobject.h"
 #include "ngi/vector2.h"
 
 namespace Graphics {
@@ -183,7 +184,7 @@ class BigPicture : public Texture {
 class HitregionObject;
 class MoveToInfo;
 
-class GameObject : public CObject {
+class GameObject : public GObject {
   public:
 	int16 _copyId;
 	int _objectFlags;
@@ -196,8 +197,6 @@ class GameObject : public CObject {
 	int _field_20;
 	/** CGameObject +20 (the XML objects): the scene that made the object */
 	Scene *_scene = nullptr;
-	/** CGObject +4, XML "serializable" */
-	bool _serializable = true;
 	/** CGameObject +36, XML "locale": the resources are in res_<language> */
 	bool _locale = false;
 
@@ -225,6 +224,10 @@ class GameObject : public CObject {
 	virtual void init(const XmlNode &node);
 	/** CVisibleObject::Init (127218) */
 	void initVisible(const XmlNode &node);
+	/** CGameObject::SetXmlData (EEB3C): the flags */
+	void setXmlData(const XmlNode &node) override;
+	/** CVisibleObject::SetXmlData (126B48), the slot of the pictures, animations and selections */
+	void setXmlDataVisible(const XmlNode &node);
 
 	virtual Common::String toXML();
 	bool load(MfcArchive &file) override;
@@ -285,6 +288,8 @@ public:
 
 	/** CPictureObject::Init (11A0E4) */
 	void init(const XmlNode &node) override;
+	/** CVisibleObject::SetXmlData (126B48) */
+	void setXmlData(const XmlNode &node) override { setXmlDataVisible(node); }
 
 	virtual bool load(MfcArchive &file, bool bigPicture);
 	bool load(MfcArchive &file) override { assert(0); return false; } // Disable base class
@@ -295,7 +300,8 @@ public:
 
 	Dims getFullSize() const { return _picture->getDimensions(); }
 	void render(Common::Point scroll = Common::Point());
-	void renderAtPos(int x, int y);
+	/** CVisibleObject::RenderAtPos (1270B8): unscaled is the scale 1, not the scale of the object */
+	void renderAtPos(int x, int y, bool unscaled = false);
 
 	bool setPicAniInfo(const PicAniInfo &picAniInfo);
 	Common::Rect _hitRegion; // XML region in picture coordinates.
@@ -322,7 +328,7 @@ public:
 	void init(const XmlNode &node) override;
 };
 
-class Background : public CObject {
+class Background : public GObject {
 public:
 	/** list items are owned */
 	Common::Array<PictureObject *> _pictureObjects;

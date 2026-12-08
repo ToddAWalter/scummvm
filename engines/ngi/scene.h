@@ -23,6 +23,7 @@
 #define NGI_SCENE_H
 
 #include "common/events.h"
+#include "common/hashmap.h"
 
 #include "common/ptr.h"
 #include "ngi/objects.h"
@@ -36,12 +37,24 @@ class MessageQueue;
 class Interact;
 class GameProject;
 class BehaviorController;
+class DialogPart;
 class MctlCompound;
 class PhysListener;
 class PhysicalObject;
 class Selection;
 class Motion8Controller;
 class ZController;
+class XmlNode;
+class ObjectBuilder;
+
+/** RoamingObjectParam (0x20): where a roaming object stood, CScene::AddRoamingObjectParam */
+struct RoamingObjectParam {
+	Vector2 _center;
+	float _z = 0.0f; // +8
+	int _staticId = 0; // +12
+	bool _mirror = false; // +24
+	int _flags = 0; // +28
+};
 
 class Scene : public Background {
  public:
@@ -101,6 +114,18 @@ class Scene : public Background {
 	Common::ScopedPtr<Motion8Controller> _motion8Controller;
 	/** XML ZCONTROLLER (CScene+72) */
 	Common::ScopedPtr<ZController> _zController;
+	/** CScene +76: the document the scene was made from, kept for CleanXml; owned */
+	Common::ScopedPtr<XmlNode> _xmlDocument;
+	/** CScene +80: SetObjectBuilder (11F694) replaces the builder, owned */
+	Common::ScopedPtr<ObjectBuilder> _objectBuilder;
+	void setObjectBuilder(ObjectBuilder *builder);
+	/** CScene +364: the parameters of the roaming objects by id; ClearRoamingParams (12172C) */
+	Common::HashMap<uint, RoamingObjectParam> _roamingParams;
+	void clearRoamingParams();
+	/** CScene::SetXmlData (123E10): the scene node with its objects */
+	void setXmlData(const XmlNode &node) override;
+	/** CScene::CleanXml (121770): the design node again */
+	void cleanXml() override;
 	/** CScene +48 (SetController): the logic of the scene, owned here */
 	Common::ScopedPtr<class ISceneController> _controller;
 	void setController(ISceneController *controller);
@@ -119,8 +144,7 @@ class Scene : public Background {
 	void onStopQueue();
 	/** CScene::IsEntranceQueue (11FFCC): the queue is the one of an entrance of the scene */
 	bool isEntranceQueue(uint32 queueId) const;
-	/** CScene +5: a queue started and none stopped since; +340: id of the last started queue */
-	bool _queueStarted = false;
+	/** CScene +340: id of the last started queue; +5 is GObject::_snapshotTaken */
 	int _runningQueueId = -1;
 	/** CScene::OnShow / OnHide: the parts that the controllers, the behaviors and the GUI need */
 	virtual void onShow();
@@ -139,6 +163,16 @@ class Scene : public Background {
 	void message(const Common::String &name, const Common::String &param, MessageQueue *queue);
 	bool isInventoryRendered() const;
 	bool isInventoryEnabled() const;
+	/** CScene::CreateCustomGui (11F6C6): the controller makes the element, null without one */
+	GuiElement *createCustomGui(const XmlNode &node);
+	/** CScene::DialogStop (1206DE): stops the part of the dialog (0 = the current one) */
+	void dialogStop(uint partId);
+	/** CScene::DialogSay (1206CC), IsTalked (1206FA), GetCurTalkId (1206EE),
+	 * FindDialogPart (12070A) */
+	void dialogSay(uint partId);
+	bool isTalked(uint partId) const;
+	uint getCurTalkId() const;
+	DialogPart *findDialogPart(uint partId) const;
 	void (*_guiEventHandler)(Scene &, const Common::String &, const Common::String &) = nullptr;
 	void onGuiEvent(const Common::String &id, const Common::String &event);
 	// CScene +212: the XML queues, owned. From >= 201509 they run in place and Update polls them;

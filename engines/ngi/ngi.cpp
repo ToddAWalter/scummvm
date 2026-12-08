@@ -36,6 +36,8 @@
 #include "ngi/ngi.h"
 #include "ngi/debugger.h"
 #include "ngi/determinism.h"
+#include "ngi/dialogcontroller.h"
+#include "ngi/movieplayer.h"
 #include "ngi/scenecontroller.h"
 #include "ngi/fullpipe/lift.h"
 #include "ngi/fullpipe/mobile/arcadeinterface.h"
@@ -497,12 +499,8 @@ void NGIEngine::initXmlSettings() {
 	// the achievements of ScummVM stand in for Google Play (CAchievement::AddActivatingCounter)
 	if (_gameVersion >= 201509) {
 		AchMan.setActiveDomain(getMetaEngine()->getAchievementsInfo(ConfMan.getActiveDomainName()));
-		// CBaseSettings::CBaseSettings (ED41C): sound 60 and music 30 until they are set
-		const Common::String domain = ConfMan.getActiveDomainName();
-		if (!ConfMan.hasKey("sfx_volume", domain))
-			setSoundSetting(60);
-		if (!ConfMan.hasKey("music_volume", domain))
-			setMusicSetting(30);
+		// the settings set sound 60 and music 30 until they are set (CBaseSettings::CBaseSettings)
+		settings();
 		syncSoundSettings();
 	}
 }
@@ -881,6 +879,18 @@ ArcadeInterface &NGIEngine::arcadeInterface() {
 	return *_arcadeInterface;
 }
 
+DialogController &NGIEngine::dialogController() {
+	if (!_dialogController)
+		_dialogController.reset(new DialogController());
+	return *_dialogController;
+}
+
+MoviePlayer &NGIEngine::moviePlayer() {
+	if (!_moviePlayer)
+		_moviePlayer.reset(new MoviePlayer());
+	return *_moviePlayer;
+}
+
 Debugger &NGIEngine::debugger() {
 	if (!_debugger)
 		_debugger.reset(new Debugger());
@@ -900,6 +910,8 @@ void NGIEngine::freeGameLoader() {
 	// the help items point into the scene SC_HELP and the interactions of the loader
 	_help.reset();
 	_arcadeInterface.reset();
+	_dialogController.reset();
+	_moviePlayer.reset();
 	_debugger.reset(); // CGame::Destroy (FD124)
 	setCursor(0);
 	_floaters->deleteAllFlies();
@@ -979,6 +991,8 @@ void NGIEngine::drawFrame(byte brightness) {
 		if (brightness < 255)
 			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, brightness);
 	}
+	// CGame::Render ends with the dialog text, before the wide bars
+	dialogController().render(0, 0);
 	frameTimesMark(kFramePartDraw);
 	drawWidescreenBars();
 	if (_inputController)
@@ -1073,6 +1087,7 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 	frameTimesMark(kFramePartDraw);
 	if (timedUpdates) {
 		if (redraw && !drawn) {
+			dialogController().render(0, 0);
 			drawWidescreenBars();
 			// CCursorController::Render comes after CGame::Render
 			if (usesXMLProject() && _inputController)

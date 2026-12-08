@@ -272,6 +272,8 @@ public:
 
 	/** CAniObject::Init (F29FC) */
 	void init(const XmlNode &node) override;
+	/** CAniObject::SetXmlData (F2CC8) and COldAniObject::SetXmlData (161DD0): isUnlock */
+	void setXmlData(const XmlNode &node) override;
 
 	/** the Windows view of the position, the pivot (_x/_y hold the top left from 201509) */
 	int pivotX() const override;
@@ -385,6 +387,8 @@ public:
 	void stopMovement(bool keepSounds = false);
 	/** CAniObject::StopMovement (F0F28), run by stopMovement from the 2015 build on */
 	void stopMovementAndroid(bool keepSounds);
+	/** CAniObject::StopMovement(uint) (EEB6A): stops the running movement if it is this one */
+	void stopMovementById(uint movementId);
 	/** CMovement +92: the last frame that the running movement shows */
 	int movementStopFrame() const;
 	/** CAniObject::IsSlidingEnd (F0EEE); the end point test for cycled movements is not ported */

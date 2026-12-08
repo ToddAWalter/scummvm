@@ -187,6 +187,23 @@ void AniObject::init(const XmlNode &node) {
 		error("Missing initial statics for animation %s", _title.c_str());
 }
 
+// CAniObject::SetXmlData (F2CC8), COldAniObject::SetXmlData (161DD0)
+void AniObject::setXmlData(const XmlNode &node) {
+	stopMovementToPrev(true);
+	setXmlDataVisible(node);
+	_statics = nullptr; // +164 = 0
+	const Common::String name = node.attrStr("static", "");
+	const bool mirror = (_flags & 8) != 0;
+
+	if (!name.empty())
+		setStatic(static_cast<int16>(g_ngi->_gameProject->_objectIds.find(name.c_str())), mirror);
+	else
+		setStatic(_staticsList[0]->_staticsId, mirror);
+
+	if (_oldAni)
+		_characterSent = node.attrBool("isUnlock", false);
+}
+
 AniObject::~AniObject() {
 	Common::for_each(_staticsList.begin(), _staticsList.end(), Common::DefaultDeleter<Statics>());
 	Common::for_each(_movements.begin(), _movements.end(), Common::DefaultDeleter<Movement>());
@@ -1497,6 +1514,12 @@ void AniObject::setReverse(bool reverse) {
 	const int stopFrame = movementStopFrame();
 	_movement->_reverse = reverse;
 	_targetFrame = (int)_movement->_phases.size() - 2 - stopFrame;
+}
+
+// CAniObject::StopMovement(uint) (EEB6A)
+void AniObject::stopMovementById(uint movementId) {
+	if ((_flags & 1) && _movement && static_cast<uint>(_lastMovementId) == movementId)
+		stopMovement(false);
 }
 
 // CAniObject::StopMovementToPrev (F10F4): the movement runs the other way to its start

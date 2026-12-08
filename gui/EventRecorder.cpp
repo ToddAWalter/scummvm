@@ -91,6 +91,7 @@ EventRecorder::EventRecorder() {
 	_recordFile = nullptr;
 	_playbackQuitPosted = false;
 	_playbackQuitPending = false;
+	_inWarpMouse = false;
 }
 
 EventRecorder::~EventRecorder() {
@@ -264,7 +265,7 @@ void EventRecorder::processMillis(uint32 &millis, bool skipRecord) {
 }
 
 bool EventRecorder::processDelayMillis() {
-	return !_fastPlayback;
+	return !_initialized || !_fastPlayback;
 }
 
 bool EventRecorder::processAutosave() {
@@ -370,7 +371,9 @@ bool EventRecorder::pollEvent(Common::Event &ev) {
 	case Common::EVENT_RBUTTONUP:
 	case Common::EVENT_WHEELUP:
 	case Common::EVENT_WHEELDOWN:
+		_inWarpMouse = true;
 		g_system->warpMouse(ev.mouse.x, ev.mouse.y);
+		_inWarpMouse = false;
 		break;
 	default:
 		break;
@@ -484,7 +487,7 @@ void EventRecorder::init(const Common::String &recordFileName, RecordMode mode) 
 		return;
 	}
 
-	if (!isImGuiRecorderEnabled()) {
+	if (shouldShowControlPanel()) {
 		if (_recordMode != kPassthrough) {
 			_controlPanel = new GUI::OnScreenDialog(_recordMode == kRecorderRecord);
 			_controlPanel->reflowLayout();
@@ -496,6 +499,10 @@ void EventRecorder::init(const Common::String &recordFileName, RecordMode mode) 
 	}
 	if ((_recordMode == kRecorderRecord) || (_recordMode == kRecorderUpdate)) {
 		getConfig();
+	}
+	if (_recordMode == kRecorderRecord) {
+		// Match playback behavior: startup warning confirmations are not recorded.
+		ConfMan.setBool("enable_unsupported_game_warning", false, ConfMan.kTransientDomain);
 	}
 
 	switchMixer();
@@ -896,7 +903,7 @@ Common::SaveFileManager *EventRecorder::getSaveManager(Common::SaveFileManager *
 }
 
 void EventRecorder::preDrawOverlayGui() {
-	if (isImGuiRecorderEnabled())
+	if (!_controlPanel)
 		return;
 
 	// GUI dialogs own the overlay while recording is suspended.
@@ -922,7 +929,7 @@ void EventRecorder::preDrawOverlayGui() {
 }
 
 void EventRecorder::postDrawOverlayGui() {
-	if (isImGuiRecorderEnabled())
+	if (!_controlPanel)
 		return;
 
 	if (_acquireCount > 0)
@@ -1038,6 +1045,14 @@ bool EventRecorder::isImGuiRecorderEnabled() const {
 #else
 	return false;
 #endif
+}
+
+bool EventRecorder::shouldShowControlPanel() const {
+	if (isImGuiRecorderEnabled())
+		return false;
+	if (ConfMan.getBool("disable_display"))
+		return false;
+	return true;
 }
 
 #ifdef USE_IMGUI

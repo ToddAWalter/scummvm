@@ -210,11 +210,16 @@ void PictureObject::render(Common::Point scroll) {
 		_picture->render(_x, _y, 0, 0);
 }
 
-void PictureObject::renderAtPos(int x, int y) {
+void PictureObject::renderAtPos(int x, int y, bool unscaled) {
 	if (g_ngi->_gameVersion >= 201509) {
 		// CVisibleObject::RenderAtPos: texture at the position with the object's scale, window, rotation
 		_picture->loadIfNeeded();
-		_picture->blitTo(g_ngi->_backgroundSurface, Common::Point(x, y), getRenderParams());
+		RenderParams params = getRenderParams();
+		if (unscaled) {
+			params.scaleX = 1.0f;
+			params.scaleY = 1.0f;
+		}
+		_picture->blitTo(g_ngi->_backgroundSurface, Common::Point(x, y), params);
 		return;
 	}
 	if (x == -1)
@@ -318,7 +323,7 @@ GameObject::GameObject(Scene *scene) {
 	_title = "empty";
 }
 
-GameObject::GameObject(GameObject *src) {
+GameObject::GameObject(GameObject *src) : GObject(src) {
 	_copyId = 1;
 	_flags = 0;
 	_id = src->_id;
@@ -331,7 +336,6 @@ GameObject::GameObject(GameObject *src) {
 	_field_20 = 1;
 	_objectFlags = src->_objectFlags;
 	_scene = src->_scene;
-	_serializable = src->_serializable;
 	_locale = src->_locale;
 
 	// CVisibleObject::CVisibleObject(const CVisibleObject &) copies the drawing state
@@ -352,7 +356,7 @@ GameObject::GameObject(GameObject *src) {
 
 // CGObject::Init (FE930), CGameObject::Init (EF26C)
 void GameObject::init(const XmlNode &node) {
-	_serializable = node.attrBool("serializable", true);
+	GObject::init(node);
 	_id = static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("id", "")));
 	_objectFlags = node.attrInt("flags", 0);
 	// XML bit 0 and NGI runtime bit 2 both mean visible (D62)
@@ -398,6 +402,39 @@ void GameObject::initVisible(const XmlNode &node) {
 		_hitregion = new HitregionObject(this);
 		_hitregion->init(node[i]);
 	}
+}
+
+// CGameObject::SetXmlData (EEB3C)
+void GameObject::setXmlData(const XmlNode &node) {
+	// bit 0 of the flags (+8) is the visible bit 4 of _flags (D62)
+	const int current = (_objectFlags & ~1) | ((_flags & 4) ? 1 : 0);
+
+	_objectFlags = node.attrInt("flags", current);
+	if (_objectFlags & 1)
+		_flags |= 4;
+	else
+		_flags &= ~4;
+}
+
+// CVisibleObject::SetXmlData (126B48)
+void GameObject::setXmlDataVisible(const XmlNode &node) {
+	GameObject::setXmlData(node);
+	_x = node.attrFloat("x", _x);
+	_y = node.attrFloat("y", _y);
+	_z = node.attrFloat("z", _z);
+	_rotation = node.attrFloat("rot", 0.0f);
+	const XmlVector2 scale = node.attrVector2("scale", 1.0f, 1.0f);
+	_scaleX = scale.x;
+	_scaleY = scale.y;
+	const XmlVector4 partial = node.attrVector4("partial", 0.0f, 0.0f, 1.0f, 1.0f);
+	_windowLeft = partial.x;
+	_windowTop = partial.y;
+	_windowRight = partial.z;
+	_windowBottom = partial.w;
+	if (node.attrBool("mirror", false))
+		_flags |= 8;
+	else
+		_flags &= ~8;
 }
 
 GameObject::~GameObject() {

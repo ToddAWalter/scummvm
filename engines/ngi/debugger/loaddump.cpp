@@ -38,6 +38,7 @@
 #include "ngi/sound.h"
 #include "ngi/statics.h"
 #include "ngi/zcontroller.h"
+#include "ngi/fullpipe/mobile/statemanager.h"
 #include "ngi/debugger/testmode.h"
 
 namespace NGI {
@@ -48,6 +49,7 @@ struct LoadDump {
 	Common::String _text;
 
 	static Common::String fl(double value);
+	static Common::String num(double value);
 	static Common::String idName(int id);
 	static Common::String quoted(const Common::String &text);
 	static Common::String rectText(const Common::Rect &rect);
@@ -78,6 +80,13 @@ Common::String LoadDump::fl(double value) {
 	if (value == 0.0)
 		value = 0.0; // no negative zero
 	return Common::String::format("%.3f", value);
+}
+
+Common::String LoadDump::num(double value) {
+	// a whole number as an integer (the lines of the int members read the same), else three decimals
+	if (value == floor(value) && fabs(value) < 1.0e10)
+		return Common::String::format("%.0f", value == 0.0 ? 0.0 : value);
+	return fl(value);
 }
 
 Common::String LoadDump::idName(int id) {
@@ -248,14 +257,19 @@ void LoadDump::dumpReact(const MovGraphReact *react, const char *indent) {
 		line(Common::String(indent) + "react -");
 		return;
 	}
+	// the elliptic react keeps its points only in the region
+	const Common::Array<Vector2> &regionPoints = dynamic_cast<const ReactElliptic *>(react) ? react->_region._points : react->_points;
 	Common::String points;
-	for (const Common::Point &point : react->_points)
-		points += Common::String::format(" %d,%d", point.x, point.y);
+	for (const Vector2 &point : regionPoints)
+		points += Common::String::format(" %s,%s", num(point.x).c_str(), num(point.y).c_str());
 	if (const ReactParallel *parallel = dynamic_cast<const ReactParallel *>(react)) {
-		line(Common::String::format("%sreact parallel p1 %d,%d p2 %d,%d left %d right %d points%s", indent, parallel->_x1, parallel->_y1, parallel->_x2, parallel->_y2, parallel->_left,
-			parallel->_right, points.c_str()));
+		line(Common::String::format("%sreact parallel p1 %s,%s p2 %s,%s left %d right %d points%s", indent, num(parallel->_x1).c_str(), num(parallel->_y1).c_str(), num(parallel->_x2).c_str(),
+			num(parallel->_y2).c_str(), parallel->_left, parallel->_right, points.c_str()));
+	} else if (const ReactElliptic *elliptic = dynamic_cast<const ReactElliptic *>(react)) {
+		line(Common::String::format("%sreact elliptic center %d,%d radius %s,%s points%s", indent, elliptic->_centerX, elliptic->_centerY, fl(elliptic->_radiusX).c_str(), fl(elliptic->_radiusY).c_str(), points.c_str()));
 	} else if (const ReactPolygonal *polygonal = dynamic_cast<const ReactPolygonal *>(react)) {
-		line(Common::String::format("%sreact polygonal center %d,%d bbox %s points%s", indent, polygonal->_centerX, polygonal->_centerY, rectText(polygonal->_bbox).c_str(), points.c_str()));
+		line(Common::String::format("%sreact polygonal center %s,%s bbox %s points%s", indent, num(polygonal->_centerX).c_str(), num(polygonal->_centerY).c_str(), rectText(polygonal->_bbox).c_str(),
+			points.c_str()));
 	} else {
 		line(Common::String::format("%sreact other points%s", indent, points.c_str()));
 	}
@@ -266,7 +280,8 @@ void LoadDump::dumpMotionController(const MotionController *controller, const ch
 	if (const MovGraph *graph = dynamic_cast<const MovGraph *>(controller)) {
 		line(Common::String::format("%sGRAPH nodes %u links %u", indent, (uint)graph->_nodes.size(), (uint)graph->_links.size()));
 		for (const MovGraphNode *node : graph->_nodes)
-			line(Common::String::format("%sNODE id %d xyz %d,%d,%d f10 %d flags %d", more.c_str(), node->_id, node->_x, node->_y, node->_z, node->_field_10, node->_flags));
+			line(Common::String::format("%sNODE id %d xyz %s,%s,%s f10 %d flags %d", more.c_str(), node->_id, num(node->_x).c_str(), num(node->_y).c_str(), num(node->_z).c_str(), node->_field_10,
+				node->_flags));
 		for (const MovGraphLink *link : graph->_links) {
 			Common::String movements;
 			for (uint i = 0; i < link->_movementIds.size(); i++)
@@ -359,7 +374,10 @@ void LoadDump::dumpScene(Scene &scene, const Common::String &tag) {
 	if (scene._motionController) {
 		line(Common::String::format("MCTL_COMPOUND items %u", scene._motionController->_motionControllers.size()));
 		for (const MctlItem *item : scene._motionController->_motionControllers) {
-			line(Common::String::format("\tMCTL_ITEM ofs %d,%d,%d points %u", item->_ofsX, item->_ofsY, item->_ofsZ, item->_connectionPoints.size()));
+			line(Common::String::format("\tMCTL_ITEM ofs %s,%s,%s points %u", num(item->_ofsX).c_str(), num(item->_ofsY).c_str(), num(item->_ofsZ).c_str(), item->_connectionPoints.size()));
+			for (const MctlConnectionPoint *point : item->_connectionPoints)
+				line(Common::String::format("\t\tPOINT xy %s,%s flags %d static %d mirror %d graph %d", num(point->_x).c_str(), num(point->_y).c_str(), point->_flags, point->_static, point->_mirror,
+					point->_motionControllerObj != nullptr && point->_motionControllerObj == item->_motionControllerObj.get()));
 			dumpMotionController(item->_motionControllerObj.get(), "\t\t");
 			dumpReact(item->_movGraphReactObj.get(), "\t\t");
 		}
@@ -367,8 +385,7 @@ void LoadDump::dumpScene(Scene &scene, const Common::String &tag) {
 
 	if (scene._zController) {
 		for (const ZController::Item &item : scene._zController->_items)
-			line(Common::String::format("ZITEM object %s startY %d changeZ %d changeY %d pending %d", item.object ? idName(item.object->_id).c_str() : "-", item.startY, item.changeZ, item.changeY,
-				item.pending));
+			line(Common::String::format("ZITEM object %s startY %s changeZ %d changeY %d", item.object ? idName(item.object->_id).c_str() : "-", num(item.startY).c_str(), item.changeZ, item.changeY));
 	}
 
 	if (g_ngi->_preloadManager) {
@@ -434,7 +451,7 @@ bool LoadDump::write(const Common::String &dir, const Common::String &name) {
 	return true;
 }
 
-void runLoadDump(const Common::String &dirArg) {
+void runLoadDump(const Common::String &dirArg, bool clean) {
 	Common::String dir = dirArg;
 	if (dir.empty() || dir == "1")
 		dir = ConfMan.hasKey("screenshotpath") ? ConfMan.get("screenshotpath") : Common::String("dumpload");
@@ -450,6 +467,12 @@ void runLoadDump(const Common::String &dirArg) {
 	for (SceneTag &tag : *project._sceneTagList) {
 		if (!tag._scene && !tag._tag.empty())
 			project.findScene(tag._sceneId);
+	}
+	if (clean) {
+		// the order of CMainMenu::RestartGame: CGame::CleanXml, then the managers (SetStartStates)
+		g_ngi->cleanXml(true);
+		if (g_ngi->_stateManager)
+			g_ngi->_stateManager->cleanXml();
 	}
 	for (SceneTag &tag : *project._sceneTagList) {
 		if (!tag._scene) {
