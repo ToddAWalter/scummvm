@@ -78,8 +78,9 @@ static int findId(const Common::String &name) {
 	return id;
 }
 
+// CCommand::GetParamFloat (10CA86): strtod stored as a float
 static float floatArg(const Command *cmd, const char *name, float defaultValue) {
-	return cmd->_args.contains(name) ? strtof(cmd->_args[name].c_str(), nullptr) : defaultValue;
+	return cmd->getParamFloat(name, defaultValue);
 }
 
 static bool boolArg(const Command *cmd, const char *name) {
@@ -184,7 +185,7 @@ namespace {
 
 // CFPController::ExecCmdScroll helper
 float floatParam(const Command *cmd, const char *name, float defaultValue) {
-	return cmd->_args.contains(name) ? strtof(cmd->_args[name].c_str(), nullptr) : defaultValue;
+	return cmd->getParamFloat(name, defaultValue);
 }
 
 bool boolParam(const Command *cmd, const char *name) {
@@ -209,6 +210,12 @@ ISceneController &ensureSceneController(Scene &scene) {
 FPController::FPController(int sceneId) : ISceneController(sceneId) {
 	if (_scene)
 		_scene->setObjectBuilder(new FPObjectBuilder(_scene));
+}
+
+// CFPController::InitMctl (149570): the controller has no motion controller of its own here (D142)
+void FPController::initMctl(const XmlNode &node) {
+	if (node.name() == "MCTL_COMPOUND")
+		_scene->createMctl(node);
 }
 
 // CFPController::OnSceneInit (14F9C8)

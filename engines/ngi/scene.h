@@ -46,6 +46,7 @@ class Motion8Controller;
 class ZController;
 class XmlNode;
 class ObjectBuilder;
+class BitmapFont;
 
 /** RoamingObjectParam (0x20): where a roaming object stood, CScene::AddRoamingObjectParam */
 struct RoamingObjectParam {
@@ -54,6 +55,12 @@ struct RoamingObjectParam {
 	int _staticId = 0; // +12
 	bool _mirror = false; // +24
 	int _flags = 0; // +28
+};
+
+/** an item of the map of the parameters */
+struct RoamingParamItem {
+	uint _key;
+	RoamingObjectParam _param;
 };
 
 class Scene : public Background {
@@ -68,11 +75,13 @@ class Scene : public Background {
 	void repopulateRenderables();
 	void sortRenderablesPersistent();
 	void renderableAdded(GameObject *object) override;
-	// Non-owning references to pictures of other scenes (XML ADDPIC, CScene roaming pictures).
-	Common::Array<PictureObject *> _roamingPictures;
-	PicAniInfoList _roamingObjects;
-	/** Non-owning: animations of other scenes that this scene shows (ADDANI), CScene +156 */
-	Common::Array<AniObject *> _roamingAnis;
+	/** CScene +152 (map +156): the roaming objects, key id | copy << 16, unique, not owned */
+	Common::Array<GameObject *> _roamingObjects;
+	/** the roaming animations (key order) that the scene does not own */
+	Common::Array<AniObject *> getRoamingAnis() const;
+	GameObject *findRoamingObject(uint key) const;
+	/** AddRoamingObjects (12300C), AddRoamingObject (123D0C): nothing when the key is taken */
+	void insertRoamingObject(GameObject *object);
 	/** CScene +309, the attribute "picNotLoad": the pictures are not loaded with the scene */
 	bool _picNotLoad = false;
 	/** CScene +356, +360: the objects a load goes through and how many are done */
@@ -89,16 +98,22 @@ class Scene : public Background {
 	uint unloadAnis();
 	uint loadRoamings(bool all);
 	uint unloadRoamings(bool all);
-	/** CScene::AddRoamingObject / RemoveRoamingObject: a picture of another scene (CCatalogManager) */
-	void addRoamingObject(PictureObject *picture, bool load);
-	void addRoamingPictures();
-	void removeRoamingObject(int id);
+	/** AddRoamingObject 123DF0, RemoveRoamingObject 121E8A, RemoveRoamingObjectAnyCopes 121EBC */
+	void addRoamingObject(GameObject *object, bool load);
+	/** CScene::AddRoamingObjects (12300C), run by Init: the ADDANI and ADDPIC nodes */
+	void addRoamingObjects();
+	/** CScene::SetupRoamingObjects (1221D0): the ADDANI and ADDPIC nodes, or the stored parameters */
+	void setupRoamingObjects();
+	void removeRoamingObject(uint key);
+	void removeRoamingObjectAnyCopies(uint id);
 	uint loadMovement(int aniId, int movementId);
 	uint unloadMovement(int aniId, int movementId);
 	uint loadAdditional();
 	uint unloadAdditional();
 	Common::Array<Entrance> _entrances;
 	int16 _heroId = 0;
+	/** CScene +388: the hero, found at Init (own animations, then the roaming map) */
+	AniObject *_hero = nullptr;
 	/** CScene::GetSceneDims (+312): SCENE width and height, the screen size when missing */
 	Dims _dims;
 	/** +348 (drawOffset): 0 draws into the widescreen margins, else black bars; -1 decides by width */
@@ -119,9 +134,21 @@ class Scene : public Background {
 	/** CScene +80: SetObjectBuilder (11F694) replaces the builder, owned */
 	Common::ScopedPtr<ObjectBuilder> _objectBuilder;
 	void setObjectBuilder(ObjectBuilder *builder);
-	/** CScene +364: the parameters of the roaming objects by id; ClearRoamingParams (12172C) */
-	Common::HashMap<uint, RoamingObjectParam> _roamingParams;
+	/** CScene +364: the parameters of the roaming objects, a map kept in key order (12172C) */
+	Common::Array<RoamingParamItem> _roamingParams;
 	void clearRoamingParams();
+	const RoamingObjectParam *findRoamingParam(uint key) const;
+	/** _M_insert_unique: a parameter of a key that is there stays */
+	void insertRoamingParam(uint key, const RoamingObjectParam &param);
+	/** CScene::AddRoamingObjectParam (121BB2): where the animation stands, when it is serializable */
+	void addRoamingObjectParam(AniObject *ani);
+	/** CScene::UpdateRoamingsParams (121D7E): clear, then a parameter per roaming animation */
+	void updateRoamingsParams();
+	/** CScene::GetSavePath (120088): the profile folder (temp for a snapshot) and the scene name */
+	Common::String getSavePath(bool temp) override;
+	/** CScene::SaveXml (11F508) and LoadXml (11F522): the scene, then its controller */
+	void saveXml(bool temp) override;
+	void loadXml(bool temp) override;
 	/** CScene::SetXmlData (123E10): the scene node with its objects */
 	void setXmlData(const XmlNode &node) override;
 	/** CScene::CleanXml (121770): the design node again */
@@ -129,6 +156,12 @@ class Scene : public Background {
 	/** CScene +48 (SetController): the logic of the scene, owned here */
 	Common::ScopedPtr<class ISceneController> _controller;
 	void setController(ISceneController *controller);
+	/** CScene +344 "align", +324 PrintTextOnCursor, +328 FontTextOnCursor, +332/+336 ofs X/Y */
+	Common::String _align;
+	bool _printTextOnCursor = false;
+	const BitmapFont *_cursorFont = nullptr;
+	float _textOnCursorOfsX = 0.0f;
+	float _textOnCursorOfsY = 0.0f;
 	/** CScene +392 (GetCurrentEntranceId): the entrance the scene was shown through, 0 if none */
 	int _currentEntranceId = 0;
 	/** CScene +308 (IsSoundPaused): PopScene does not resume the sounds of a scene with this set */
@@ -146,9 +179,11 @@ class Scene : public Background {
 	bool isEntranceQueue(uint32 queueId) const;
 	/** CScene +340: id of the last started queue; +5 is GObject::_snapshotTaken */
 	int _runningQueueId = -1;
-	/** CScene::OnShow / OnHide: the parts that the controllers, the behaviors and the GUI need */
+	/** CScene::OnShow (12129C) / OnHide (121C12) */
 	virtual void onShow();
 	virtual void onHide();
+	/** the +5 branch of OnShow and OnHide */
+	void loadSnapshots();
 	/** CScene::OnMouseLKeyDown ...: controller (Top), GUI, controller */
 	virtual bool onMouseLKeyDown(uint32 id, float x, float y);
 	virtual bool onMouseLKeyUp(uint32 id, float x, float y);
@@ -183,7 +218,7 @@ class Scene : public Background {
 	Common::Array<MessageQueue *> _madeQueues;
 	/** Made queues whose key was taken: the original's map did not take them, they are never polled */
 	Common::Array<MessageQueue *> _unmappedQueues;
-	/** CScene +264: key of the next made queue; the original never sets it, 0 breaks the tutorial */
+	/** CScene +264: key of the next made queue; initFromDocument sets 0 */
 	uint _queueCounter = 0x10000;
 	/** CScene +38: set by OnShow, the objects and queues are updated only after it */
 	bool _shown = false;
@@ -213,6 +248,8 @@ class Scene : public Background {
 
   public:
 	Scene();
+	/** CScene::CScene (12137C): the project's scene holds its document and has no object yet; owned */
+	Scene(int sceneId, XmlNode *document);
 	~Scene() override;
 
 	bool load(MfcArchive &file) override;
@@ -282,12 +319,24 @@ class Scene : public Background {
 	void removeAni(AniObject *obj);
 	/** CScene::RemoveCopies: the copies of the objects (copy id != 0) are removed and destroyed */
 	void removeCopies();
-	/** takes ownership of the passed obj */
-	void addAni(AniObject *obj, bool addList2);
+	/** CScene::AddAni (122E60), takes ownership: a3 false = next free copy number, true = keeps it */
+	void addAni(AniObject *obj, bool a3);
+	/** the Windows games: addList2 also lists the animation in _renderableAnis */
+	void addStaticAni(AniObject *obj, bool addList2);
 	/** CScene::AddGameObject for a CPhysicalObject: the copy id, then the physics listener keeps it */
 	void addPhysicalObject(PhysicalObject *object);
 	/** CScene::FindPhysicalObject (11F896) */
 	PhysicalObject *findPhysicalObject(uint id, int copyId) const;
+	/** CScene::GetObjectsAmount (1224D8): the copy number of the next object with the id */
+	int getObjectsAmount(int id);
+	/** CScene::AddGameObject (123398): the copy number first, then the list; the XML load also
+	 * counts the creation order (_objectOrder) for the z sort of equal z */
+	void addGameObject(PictureObject *picture);
+	void addGameObject(AniObject *ani);
+	void addGameObject(Selection *selection);
+	void addGameObject(MessageQueue *queue);
+	void addGameObject(Entrance &entrance);
+	uint _objectOrder = 0;
 
 	void setPictureObjectsFlag4();
 	PictureObject *findPictureObjectById(int objId, int flags);
@@ -314,6 +363,31 @@ class Scene : public Background {
 
 	void initObjectCursors(const char *name);
 
+	/** CScene::Init (123748): the objects of _xmlDocument, in two passes and the children loop */
+	void initFromDocument();
+	/** CScene::CreateObjects (11F6AC): the builder's base objects, then its own */
+	void createObjects(const XmlNode &node);
+
+	/** Made from the XML node (IObjectBuilder::CreateBaseObjects 112F7C); the caller adds them */
+	PictureObject *createPicture(const XmlNode &node);
+	GridObject *createGrid(const XmlNode &node);
+	Selection *createSelection(const XmlNode &node);
+	/** The animation of the tag, not initialised (addAni clears the flags, so it comes first) */
+	AniObject *createAni(const Common::String &tag);
+	/** CScene::Init QUEUE and ENTRANCE (123748) */
+	MessageQueue *createQueue(const XmlNode &node);
+	Entrance createEntrance(const XmlNode &node);
+	/** CScene::Init SOUND, BEHAVIORCONTROLLER, DIALOGCONTROLLER, PRELOAD: the scene keeps them */
+	void createSound(const XmlNode &node);
+	void createBehavior(const XmlNode &node);
+	void createDialogController(const XmlNode &node);
+	void createPreload(const XmlNode &node);
+	/** CScene::Init GUIMNGR, ZCONTROLLER, MOTIONCONTROLLER, MCTL_COMPOUND (CFPController::InitMctl) */
+	void createGuiManager(const XmlNode &node);
+	void createZController(const XmlNode &node);
+	void createMotion8Controller(const XmlNode &node);
+	void createMctl(const XmlNode &node);
+
 	void stopAllSounds();
 
   protected:
@@ -321,15 +395,14 @@ class Scene : public Background {
 	void sortRenderables(Common::Array<T*> &list, uint startIndex = 0);
 };
 
-/** The test mode (physics): the XML scene file at this path of the file system into the scene */
-bool loadSceneXmlFile(const GameProject &project, Scene &scene, const Common::String &path);
-
 class SceneTag : public CObject {
  public:
 	Common::String _tag;
 	/** owned, but cannot use ScopedPtr because this object must be copyable */
 	Scene *_scene;
 	int16 _sceneId;
+	/** the content is made (CScene::Init ran, loadScene); a shell of CreateContent has none */
+	bool _initialized;
 
  public:
 	SceneTag();
@@ -337,7 +410,10 @@ class SceneTag : public CObject {
 
 	bool load(MfcArchive &file) override;
 	void loadScene();
-	void loadSceneXML(const GameProject &project);
+	/** CGame::CreateContent (FD88C): the file is parsed, CScene::CScene (12137C) */
+	void createScene();
+	/** CScene::Init (123748) of the shell: one step of the loop of CGame::OnShow */
+	void initScene(const GameProject &project);
 };
 
 class SceneTagList : public Common::List<SceneTag>, public CObject {

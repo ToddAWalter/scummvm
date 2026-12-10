@@ -223,10 +223,11 @@ public:
 /** CInventory: the inventory bar scene (id 0, inventory.xml); Windows games use Inventory2 */
 class Inventory : public Scene {
 public:
-	Inventory();
+	/** CInventory::CInventory (108CC8): CScene::CScene with the scene 0 and its document; owned */
+	explicit Inventory(XmlNode *document);
 	~Inventory() override;
 
-	/** CInventory::Init: items, sounds and assembly pictures of the INVENTORY node */
+	/** CInventory::Init (10B408): CScene::Init, then the INVENTORY node: items, sounds, assembly */
 	void init();
 	/** CInventory::SetXmlData: the saved state of the items ("counter", "presentDelay") */
 	void setXmlData(const XmlNode &node) override;
@@ -236,6 +237,8 @@ public:
 	void cleanXml() override;
 	/** CInventory::SaveXml (CGObject::SaveXml: the object saves itself to GetSavePath) */
 	void saveXml(bool flag) override;
+	/** CInventory::GetSavePath (1081FC): the controller's file, else inventory.sav */
+	Common::String getSavePath(bool temp) override;
 
 	InventoryItem *getItem(uint pictureId) const;
 	InventoryItem *getItemAtPos(float x, float y) const;

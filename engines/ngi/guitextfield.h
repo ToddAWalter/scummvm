@@ -26,13 +26,13 @@
 
 namespace NGI {
 
-/** CGuiTextField (0x98 bytes): a line the player edits; the XML constructor is D14 step 11 */
+/** CGuiTextField (0x98 bytes): a line the player edits */
 class GuiTextField : public GuiText {
 	friend struct XmlCheck;
 
 public:
-	/** The defaults of the attributes of CGuiTextField::CGuiTextField (103840) */
-	explicit GuiTextField(Scene &scene);
+	/** CGuiTextField::CGuiTextField (103840) */
+	GuiTextField(Scene &scene, const XmlNode &node);
 
 	void render(Graphics::ManagedSurface &target, const Vector2 &scroll) const override;
 	bool update(uint32 elapsed) override;
@@ -44,6 +44,7 @@ public:
 	bool onMouseRKeyDown(Common::Point pos) override;
 	bool onMouseLKeyUp(Common::Point pos) override;
 	bool onMouseRKeyUp(Common::Point pos) override;
+	using GuiText::setText;
 	void setText(const Common::String &id) override;
 	void addText(const Common::String &text) override;
 	void setFont(const BitmapFont *font) override;

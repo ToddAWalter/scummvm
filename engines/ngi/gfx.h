@@ -22,6 +22,8 @@
 #ifndef NGI_GFX_H
 #define NGI_GFX_H
 
+#include "common/hashmap.h"
+#include "common/path.h"
 #include "common/ptr.h"
 
 #include "ngi/gobject.h"
@@ -103,6 +105,9 @@ struct RenderParams {
 };
 
 class Texture : public MemoryObject {
+	friend struct XmlCheck;
+	friend class RenderResources;
+
 public:
 	Texture();
 	~Texture() override;
@@ -120,7 +125,7 @@ public:
 	uint unloadTexture();
 	/** CTexture::GetSizeInMemory: 4 bytes of every pixel */
 	uint getSizeInMemory() const { return 4 * _width * _height; }
-	/** The pixels are there (CPhase::IsTextureLoaded / CPictureObject::IsTextureLoaded) */
+	/** The pixels are there (engine helper; CPhase and CPictureObject answer the pointer) */
 	bool isTextureLoaded() const { return _bitmap != nullptr; }
 	/** CVisibleObject::Render: a texture that is not loaded is loaded before it is drawn */
 	void loadIfNeeded();
@@ -144,6 +149,8 @@ public:
 	bool isPointInside(int x, int y);
 	/** minAlpha: XML projects (CTexture::Hit) hit a pixel from this alpha on, 0 = any visible */
 	bool hit(int x, int y, int minAlpha = 0);
+	/** CTexture::Hit (11B480): the alpha at the rounded point is minAlpha or more */
+	bool hitAlpha(float x, float y, uint minAlpha) const;
 	int getColor(int x, int y);
 	int getPixelAtPosEx(int x, int y);
 
@@ -152,6 +159,11 @@ public:
 	void setPaletteData(const Palette &pal);
 
 	void copyMemoryObject2(Texture &src);
+
+	/** CRender::CreateTexture (11BE80): an empty texture, the hit flag is off above 2048 x 590 */
+	static Texture *createSized(int width, int height);
+	/** The texture is in the cache of the render resources, which owns it */
+	bool isCached() const { return _cached; }
 
 	int _x, _y;
 
@@ -163,6 +175,8 @@ protected:
 	int _height;
 	Common::ScopedPtr<Bitmap> _bitmap;
 	int _loadCount = 0; // CTexture +28
+	bool _hitFlag = true; // CTexture +24: CTexture::Hit and GetColor answer nothing when it is off
+	bool _cached = false; // made by RenderResources::createTexture
 	bool _fileMissing = false; // the file of an XML texture is not there: it is not asked for again
 	int _hasMirroredBitmap;
 	Common::ScopedPtr<MemoryObject2> _memoryObject2;
@@ -170,6 +184,26 @@ protected:
 	Palette _paletteData;
 
 	void displayPicture();
+};
+
+/** CRenderResources: one texture per path for every user */
+class RenderResources {
+public:
+	~RenderResources();
+
+	/** CRenderResources::CreateTexture (11DA38): a loaded texture gets one more count */
+	Texture *createTexture(const Common::Path &path);
+	/** CRenderResources::GetResourcesCount (11D878): the textures with pixels */
+	uint getResourcesCount() const;
+	/** CRenderResources::GetResourcesSize (11D8AA): 4 bytes of every pixel of those */
+	uint getResourcesSize() const;
+	/** CRenderResources::UnloadAll (11D8E4): every texture loses its pixels and its load count */
+	void unloadAll();
+	/** CRenderResources::Clear (11D91C): deletes the textures */
+	void clear();
+
+private:
+	Common::HashMap<Common::Path, Texture *, Common::Path::Hash> _textures;
 };
 
 class BigPicture : public Texture {
@@ -237,6 +271,8 @@ class GameObject : public GObject {
 	virtual int pivotY() const { return static_cast<int>(_y); }
 	void assignCopyId(Common::Array<AniObject *> *lst);
 	void assignCopyId(Common::Array<PictureObject *> *lst);
+	/** CVisibleObject +12: the key of the scene maps, id | copy << 16 */
+	uint getKey() const { return static_cast<uint16>(_id) | (static_cast<uint>(static_cast<uint16>(_copyId)) << 16); }
 	void setFlags(int16 flags) { _flags = flags; }
 	void clearFlags() { _flags = 0; }
 	Common::String getName() { return _title; }
@@ -252,6 +288,10 @@ class GameObject : public GObject {
 	void moveTo(MoveToInfo *info);
 	void updateMoveTo(uint elapsed);
 	void stopMoveTo();
+	/** CVisibleObject::OnShow (FF5BE), CAniObject (EEAE8), CPictureObject (119BEE): empty */
+	virtual void onShow() {}
+	/** CVisibleObject::OnHide (126B1A): the running MOVETO commands go */
+	virtual void onHide();
 	/** CVisibleObject::GetSize: the size of the drawn part of the texture, scale not applied */
 	Common::Point getSize() const;
 	Vector2 getSizeF() const;
@@ -296,7 +336,9 @@ public:
 	/** CPictureObject::Load / Unload (Android): the result is the size loaded / freed */
 	uint load();
 	uint unload();
-	bool isTextureLoaded() const { return _picture && _picture->isTextureLoaded(); }
+	/** CPictureObject::SetTexture (119E46): the old texture is unloaded first when unloadOld is set */
+	void setTexture(Texture *texture, bool unloadOld);
+	bool isTextureLoaded() const;
 
 	Dims getFullSize() const { return _picture->getDimensions(); }
 	void render(Common::Point scroll = Common::Point());

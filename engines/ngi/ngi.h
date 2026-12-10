@@ -93,6 +93,7 @@ struct NGIGameDescription;
 class BehaviorController;
 class BaseModalObject;
 class GameLoader;
+class RenderResources;
 class GameVar;
 class CursorController;
 class Inventory2;
@@ -125,6 +126,7 @@ class MessageQueueBuilder;
 class Debugger;
 class BitmapFont;
 class TextContainer;
+class XmlNode;
 class CatalogManager;
 class ChapterManager;
 class StateManager;
@@ -139,6 +141,7 @@ class NGIArchive;
 class PictureObject;
 class SceneTag;
 class SplashScreen;
+class WaitScreen;
 struct PreloadItem;
 class Scene;
 class Sound;
@@ -228,8 +231,8 @@ public:
 	Debugger &debugger();
 	/** CTextContainer::GetText: the string of the game language (empty when there is none) */
 	Common::String getText(const Common::String &id);
-	/** CTextContainer::GetTextNode (1255D8): the attributes of the children of the TEXT */
-	const Common::Array<Common::StringMap> &getTextNode(const Common::String &id);
+	/** CTextContainer::GetTextNode (1255D8): the TEXT node of the id, none for an unknown id */
+	const XmlNode *getTextNode(const Common::String &id);
 	/** CFontController::GetFont: the font file of res_<locale>/Fonts, loaded once; null on failure */
 	const BitmapFont *getFont(const Common::String &name);
 	Common::Platform getPlatform() const;
@@ -249,6 +252,8 @@ public:
 	/** The width of the game area (the screen without the widescreen margins) */
 	int gameWidth() const { return _backgroundSurface.w - 2 * _wideOfs; }
 
+	/** CRender +156: declared first, so it is destroyed after everything that holds a texture */
+	Common::ScopedPtr<RenderResources> _renderResources;
 	Common::ScopedPtr<GameLoader> _gameLoader;
 	GameProject *_gameProject;
 	bool loadGam(const char *fname, int scene = 0);
@@ -433,15 +438,17 @@ public:
 	Inventory2 *_inventory2;
 	/** CGame +116: the Android inventory (scene 0 made by inventory.xml), 0 if create_inv is off */
 	Inventory *_inventory = nullptr;
-	/** CGame +120: the scene of the wait screen (SC_LDR), owned by the scene list under the id 1 */
-	Scene *_waitScreen = nullptr;
+	/** CGame +120: the wait screen (sc_waitscreen.xml, scene 1), made by CreateContent; owned */
+	Common::ScopedPtr<WaitScreen> _waitScreen;
+	bool _gameRunning = false; // CGame +100 (set by Run FC19E, cleared by Destroy FD124)
+	bool _renderLock = false; // CGame +101 (CGame::Update FE5C4 and the wait and splash renders)
 	/** CGame +124: the splash scene (CGame::CreateSplashScreen) while the game starts, 0 afterwards */
 	Common::ScopedPtr<SplashScreen> _splashScreen;
 	/** CGame::IncrementLoadingPercent (FC288): MSG_INC_LOAD_PERCENT to the splash, if any */
 	void incrementLoadingPercent(int count);
 	/** The settings and the start of the XML project (CSplashScreenController::StartGame) */
 	void initXmlSettings();
-	Common::Error startXmlGame(const SceneTag *start);
+	Common::Error startXmlGame();
 	int _currSelectedInventoryItemId;
 
 	int32 _updateTicks;

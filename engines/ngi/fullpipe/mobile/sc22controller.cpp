@@ -65,11 +65,11 @@ bool Sc22Controller::canSwipeMan(float x, float y) {
 void Sc22Controller::checkConditions() {
 	_craneEnabled = _handleCount <= 1;
 	if (_craneEnabled) {
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_CRANEOUT)->setEnabled(true);
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_MOVE)->setEnabled(false);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_CRANEOUT)->setEnabled(true);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_MOVE)->setEnabled(false);
 	} else {
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_CRANEOUT)->setEnabled(false);
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_MOVE)->setEnabled(true);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_CRANEOUT)->setEnabled(false);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_MOVE)->setEnabled(true);
 	}
 	_craneEnabled = false;
 }
@@ -300,11 +300,11 @@ void Sc22Controller::onShow() {
 	}
 	enableSound(SND_MUS_19, isState(sO_LowerHatch_23, sO_Opened));
 	if (_craneEnabled) {
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_CRANEOUT)->setEnabled(true);
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_MOVE)->setEnabled(false);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_CRANEOUT)->setEnabled(true);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_MOVE)->setEnabled(false);
 	} else {
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_CRANEOUT)->setEnabled(false);
-		_scene->_behaviorController->getAniQueue(_sack->_id, QU_MSH_MOVE)->setEnabled(true);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_CRANEOUT)->setEnabled(false);
+		_scene->_behaviorController->getAniQueue(_sack->getKey(), QU_MSH_MOVE)->setEnabled(true);
 	}
 }
 
@@ -392,11 +392,11 @@ void Sc22Controller::onMessage(const Common::String &message, const Common::Stri
 		g_ngi->_inventory->getItemByName("ANI_INV_STOOL")->setState(0);
 	} else if (message == "MSG_SC22_ONSTOOL") {
 		_onStool = true;
-		_scene->_behaviorController->enableAllQueuesForAni(hero(), 0);
+		_scene->_behaviorController->enableAllQueuesForAni(hero()->getKey(), 0);
 	} else if (message == "MSG_SC22_FROMSTOOL") {
 		_onStool = false;
 		_busy = false;
-		_scene->_behaviorController->enableAllQueuesForAni(hero(), 1);
+		_scene->_behaviorController->enableAllQueuesForAni(hero()->getKey(), 1);
 	} else if (message == "MSG_SC22_SHOWSTOOL") {
 		doShowStool();
 	} else if (message == "MSG_SC22_HIDESTOOL") {

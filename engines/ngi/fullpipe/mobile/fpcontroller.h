@@ -79,20 +79,14 @@ public:
 	void cleanXml() override {}
 	/** CFPController::GetCursorType (14EAC0) */
 	int getCursorType(float x, float y) override;
+	/** CFPController::InitMctl (149570): the MCTL_COMPOUND node; the scene keeps the controller */
+	void initMctl(const XmlNode &node);
 	/** CFPController::OnSceneInit (14F9C8) */
 	void onSceneInit() override;
 	/** CFPController::CopyCommonQeueus (14F584): the queues of SC_COMMON become queues of the scene */
 	void copyCommonQueues();
 	/** CFPController::FillCursorData (14F64C): the cursor type of the objects of the scene (+96) */
 	void fillCursorData();
-	/** CScene init: OnSceneInit once before the first OnShow */
-	void initScene() override {
-		if (!_sceneInitDone) {
-			_sceneInitDone = true;
-			onSceneInit();
-		}
-	}
-	bool _sceneInitDone = false;
 	/** +208: ANI_REACT of SC_COMMON (CFPController::OnSceneInit puts it into the scene) */
 	AniObject *_react = nullptr;
 	/** CFPController::CheckInvItem (14B5B8): the "<item>_H" outline where the cursor item fits */

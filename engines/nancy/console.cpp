@@ -578,6 +578,13 @@ bool NancyConsole::Cmd_sceneID(int argc, const char **argv) {
 	}
 
 	debugPrintf("Scene: %u, Frame: %i \n", NancySceneState.getSceneInfo().sceneID, NancySceneState.getSceneInfo().frameID);
+
+	// Scenes can go by name from Lights, Camera, Curses on. These keep the number
+	// of the last numbered scene.
+	if (g_nancy->getGameType() >= kGameTypeNancyDossier1) {
+		debugPrintf("Scene name: %s\n", NancySceneState.getMainSceneName().c_str());
+	}
+
 	return true;
 }
 
@@ -792,6 +799,16 @@ void NancyConsole::recursePrintDependencies(const Action::DependencyRecord &reco
 	}
 }
 
+// The whole numbers that the scripts of Nancy19 and later keep in VarTable; null
+// outside of a scene and in the older games
+static ScriptValueData *getScriptValues() {
+	if (g_nancy->getGameType() < kGameTypeNancy19 || g_nancy->getState() != NancyState::kScene) {
+		return nullptr;
+	}
+
+	return (ScriptValueData *)NancySceneState.getPuzzleData(ScriptValueData::getTag());
+}
+
 #ifdef ENABLE_NANCY_V4
 // The records of the scripted scenes: those of every stream, or with the fields
 // the scripts gave them, those of one stream or one record of it
@@ -885,16 +902,6 @@ bool NancyConsole::Cmd_listRecords(int argc, const char **argv) {
 	}
 
 	return true;
-}
-
-// The whole numbers that the scripts of Nancy19 and later keep in VarTable; null
-// outside of a scene and in the older games
-static ScriptValueData *getScriptValues() {
-	if (g_nancy->getGameType() < kGameTypeNancy19 || g_nancy->getState() != NancyState::kScene) {
-		return nullptr;
-	}
-
-	return (ScriptValueData *)NancySceneState.getPuzzleData(ScriptValueData::getTag());
 }
 
 bool NancyConsole::Cmd_listVars(int argc, const char **argv) {
