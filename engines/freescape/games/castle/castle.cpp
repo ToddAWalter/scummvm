@@ -68,6 +68,8 @@ CastleEngine::CastleEngine(OSystem *syst, const ADGameDescription *gd) : Freesca
 	_playerHeightNumber = 1;
 	_playerHeightMaxNumber = 1;
 	_lastTenSeconds = -1;
+	_secondsPlayed = 0;
+	_timerUnits = 0;
 
 	_playerSteps.clear();
 	_playerSteps.push_back(15);
@@ -76,6 +78,17 @@ CastleEngine::CastleEngine(OSystem *syst, const ADGameDescription *gd) : Freesca
 	_playerStepIndex = 2;
 
 	_angleRotations.push_back(5);
+	if (_cellMovement && !_smoothMovement && isSpectrum()) {
+		// The original's speeds ($D281) and turn ($D287)
+		_playerSteps[0] = 30;
+		_playerSteps[1] = 60;
+		_playerSteps[2] = 240;
+		_angleRotations[0] = 10;
+	} else if (_cellMovement && !_smoothMovement) {
+		// The DOS release's running speed and turn, from its data
+		_playerSteps[2] = 200;
+		_angleRotations[0] = 10;
+	}
 
 	_playerWidth = 8;
 	_playerDepth = 8;
@@ -637,8 +650,12 @@ void CastleEngine::gotoArea(uint16 areaID, int entranceID) {
 
 	_nearClipPlane = _currentArea->isOutside() ? 2 : 0.5;
 
-	if (entranceID > 0)
+	if (entranceID > 0) {
 		traverseEntrance(entranceID);
+		// The original checks for a fall when it enters an area (Lc143)
+		if (_cellMovement)
+			_cellMovement->_drop = true;
+	}
 
 	_position = _currentArea->separateFromWall(_position);
 	_lastPosition = _position;
@@ -739,7 +756,13 @@ void CastleEngine::gotoArea(uint16 areaID, int entranceID) {
 		_currentArea->_skyColor = _currentArea->_usualBackgroundColor;
 	}
 
-	resetInput();
+	if (isSpectrum() && _gameStateControl == kFreescapeGameStatePlaying) {
+		// The original keeps the pointer in a new area, and whether it moves it or the player
+		_eventManager->purgeMouseEvents();
+		_eventManager->purgeKeyboardEvents();
+		rotate(0, 0, 0);
+	} else
+		resetInput();
 
 	if (entranceID > 0) {
 		executeMovementConditions();
@@ -812,6 +835,8 @@ void CastleEngine::initGameState() {
 	getTimeFromCountdown(seconds, minutes, hours);
 	_lastMinute = minutes;
 	_lastTenSeconds = seconds / 10;
+	_secondsPlayed = 0;
+	_timerUnits = 0;
 
 	_droppingGateStartTicks = isC64() ? -1 : 0;
 	_thunderFrameDuration = 0;
@@ -829,8 +854,16 @@ bool CastleEngine::checkIfGameEnded() {
 			playSound(_soundIndexFallen, false);
 
 			stopMovement();
-			// If shield is less than 11 after a fall, the game ends
-			if (_gameStateVars[k8bitVariableShield] > 5) {
+			int strength = _gameStateVars[k8bitVariableShield];
+			if (isDOS() && _cellMovement) {
+				// The DOS release takes more strength the higher the fall (0xD668)
+				int damage = MIN(8, (_cellMovement->_fallCells - _cellMovement->_maxFall) * 2 / _currentArea->getScale() + 1);
+				if (strength >= damage) {
+					_gameStateVars[k8bitVariableShield] = strength - damage;
+					return false;
+				}
+			} else if (strength > 5) {
+				// If shield is less than 11 after a fall, the game ends
 				_gameStateVars[k8bitVariableShield] -= 5;
 				return false; // Game can continue
 			}
@@ -2185,8 +2218,8 @@ void CastleEngine::checkSensors() {
 			_underFireFrames = 1;
 	}
 
-	// This is the frequency to take damage
-	if (_ticks % 100 == 0) {
+	// This is the frequency to take damage (the ZX release's timers do it themselves)
+	if (_ticks % 100 == 0 && !isSpectrum()) {
 		takeDamageFromSensor();
 	}
 }
@@ -2229,23 +2262,55 @@ void CastleEngine::tryToCollectKey() {
 void CastleEngine::updateTimeVariables() {
 	if (_gameStateControl != kFreescapeGameStatePlaying)
 		return;
+	// The DOS release checks the objects that appeared (0x9439)
+	if (_cellMovement && _cellMovement->_settle && isDOS())
+		settleOnCells();
+	// The original spends its next pass on the drop, before it reads the keys (Lcba4)
+	if (_cellMovement && _cellMovement->_drop)
+		dropOnCells();
 	// This function only executes "on collision" room/global conditions
 	tryToCollectKey();
+
+	if (isSpectrum()) {
+		updateTimersZX();
+		return;
+	}
 
 	int seconds, minutes, hours;
 	getTimeFromCountdown(seconds, minutes, hours);
 	if (_lastMinute != minutes / 2) {
-		int spiritsDestroyed = _gameStateVars[k8bitVariableSpiritsDestroyed];
 		_lastMinute = minutes / 2;
-		_spiritsMeter++;
-		_spiritsMeterPosition = _spiritsMeter * (_spiritsToKill - spiritsDestroyed) / _spiritsToKill;
-		if (_spiritsMeterPosition >= _spiritsMeterMax)
-			_countdown = -1;
+		increaseSpiritsMeter();
 	}
 
 	if (_lastTenSeconds != seconds / 10) {
 		_lastTenSeconds = seconds / 10;
 		executeLocalGlobalConditions(false, false, true);
+	}
+}
+
+void CastleEngine::increaseSpiritsMeter() {
+	int spiritsDestroyed = _gameStateVars[k8bitVariableSpiritsDestroyed];
+	_spiritsMeter++;
+	_spiritsMeterPosition = _spiritsMeter * (_spiritsToKill - spiritsDestroyed) / _spiritsToKill;
+	if (_spiritsMeterPosition >= _spiritsMeterMax)
+		_countdown = -1;
+}
+
+// The original's interrupt counts the seconds of play, the first one on its first tick
+void CastleEngine::updateTimersZX() {
+	for (int seconds = (_ticks + 49) / 50; _secondsPlayed < seconds;) {
+		_secondsPlayed++;
+		// A spirit in the room takes strength every 5 seconds
+		if (_secondsPlayed % 5 == 1 && !_disableSensors && ghostInArea() && _gameStateVars[k8bitVariableShield] > 0)
+			_gameStateVars[k8bitVariableShield]--;
+		if (_secondsPlayed % 120 == 1)
+			increaseSpiritsMeter();
+		// Its timer counts 10 seconds from 0, so the first timer conditions run after 256
+		if (--_timerUnits == 0) {
+			_timerUnits = 10;
+			executeLocalGlobalConditions(false, false, true);
+		}
 	}
 }
 
@@ -2638,6 +2703,9 @@ Common::Error CastleEngine::loadGameStreamExtended(Common::SeekableReadStream *s
 	}
 
 	_spiritsMeter = stream->readUint32LE();
+	// The clock restarts with the loaded game
+	_secondsPlayed = 0;
+	_timerUnits = 10;
 
 	for (uint i = 0; i < _areaMap.size(); i++) {
 		uint16 key = stream->readUint16LE();

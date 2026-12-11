@@ -70,7 +70,7 @@ public:
 	void show();
 
 	// lineTolerance: lines are hit when the ray passes this close for each unit of distance
-	Object *checkCollisionRay(const Math::Ray &ray, int raySize, bool skipTransparent = false, float lineTolerance = 0);
+	Object *checkCollisionRay(const Math::Ray &ray, int raySize, bool skipTransparent = false, float lineTolerance = 0, bool flatTolerance = false);
 	bool checkInSight(const Math::Ray &ray, float maxDistance);
 	Math::Vector3d separateFromWall(const Math::Vector3d &position);
 	Math::Vector3d separateCameraFromWall(const Math::Vector3d &eye, float separation);
@@ -82,6 +82,9 @@ public:
 	void addObject(Object *obj);
 	void addFloor(uint8 extraColor = 0);
 	void addStructure(Area *global);
+	// The original shares the global objects: an area it enters shows the ones of its structure and
+	// hides the rest, whatever happened to them before (Total Eclipse ZX: $C2FE)
+	void resetStructure();
 	void removeObject(int16 id);
 	void resetArea();
 	void resetAreaGroups();
