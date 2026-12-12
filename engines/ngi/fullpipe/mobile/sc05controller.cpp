@@ -88,7 +88,7 @@ void Sc05Controller::makeManFlight() {
 			g_ngi->_taskManager->activateTask("GET_VANTUZ_SC11");
 		queue = copyQueue(_scene, QU_SC5_MANBUMP);
 	}
-	_scene->runQueueObject(queue, nullptr, 2);
+	_scene->runQueue(queue, 2);
 }
 
 // CSc05Controller::OpenLuke (169DE4)
@@ -235,7 +235,7 @@ void Sc05Controller::doTestLuke(MessageQueue *queue) {
 	MessageQueue *newQueue = new MessageQueue(_scene, true, 1);
 	newQueue->addCommandToEnd(movementCommand(ANI_OTMOROZ, movementId));
 	newQueue->addCommandToEnd(setSceneCommand(SC_4, TrubaRight, "SC_4", "TrubaRight"));
-	_scene->runQueueObject(newQueue, nullptr, 4);
+	_scene->runQueue(newQueue, 4);
 }
 
 // CSc05Controller::OnMessage (16A8D0)
@@ -270,7 +270,7 @@ void Sc05Controller::onMessage(const Common::String &message, const Common::Stri
 	} else if (message == "MSG_SC5_BGRSOUNDOFF") {
 		g_ngi->stopAllSoundInstances(SND_5_026);
 	} else if (message == "MSG_SC5_MOVEOTMOROZ") {
-		_wacko->setPosition(Common::Point(217, 360));
+		_wacko->setPositionF(217.0f, 360.0f);
 		_wacko->_z = 20;
 	} else {
 		FPController::onMessage(message, param, queue);

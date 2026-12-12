@@ -210,7 +210,7 @@ void Sc29Controller::checkTutorial() {
 // CSc29Controller::UpdateButtons (18CEE8)
 void Sc29Controller::updateButtons(uint32 elapsed) {
 	const float margin = 0.0f + (float)g_ngi->_wideOfs;
-	if (_arcadeIsOn && g_ngi->getStateId(sO_LeftPipe_29) != g_ngi->getStateValue(sO_LeftPipe_29, sO_IsOpened)) {
+	if (_arcadeIsOn && g_ngi->getState(sO_LeftPipe_29) != sO_IsOpened) {
 		if (_arrowDown->isVisible()) {
 			const float x = _arrowDown->_pos.x;
 			if (x >= 50.0f - margin)
@@ -326,7 +326,7 @@ void Sc29Controller::countLoopBeardeds(uint32 elapsed) {
 					MessageQueue *queue = new MessageQueue(_scene->findMessageQueue(QU_SC29_BRD1), 0, 0);
 					queue->getCommandByIndex(0)->setParamFloat("x", _manX + 350.0f);
 					queue->setObjectCopyAll(_bearders[i]._ani->_copyId);
-					if (!_scene->runQueueObject(queue, nullptr, 4))
+					if (!_scene->runQueue(queue, 4))
 						warning("sc29::CountLoopBeardeds: m_scene->RunQueue() returned false!");
 					_bearders[i]._walking = true;
 					_bearders[i]._counter = 0;
@@ -334,7 +334,7 @@ void Sc29Controller::countLoopBeardeds(uint32 elapsed) {
 					MessageQueue *queue = new MessageQueue(_scene->findMessageQueue(QU_SC29_BRD2), 0, 0);
 					queue->getCommandByIndex(0)->setParamFloat("x", _manX - 200.0f);
 					queue->setObjectCopyAll(_bearders[i]._ani->_copyId);
-					if (!_scene->runQueueObject(queue, nullptr, 4))
+					if (!_scene->runQueue(queue, 4))
 						warning("sc29::CountLoopBeardeds: m_scene->RunQueue() returned false!");
 					_bearders[i]._walking = true;
 					_bearders[i]._counter = 0;
@@ -353,7 +353,7 @@ void Sc29Controller::countLoopBeardeds(uint32 elapsed) {
 			if ((x - _manX) < 100.0f || !_arcadeIsOn) {
 				MessageQueue *queue = new MessageQueue(_scene->findMessageQueue(QU_SC29_BRDOUT1), 0, 0);
 				queue->setObjectCopyAll(_bearders[i]._ani->_copyId);
-				if (!_scene->runQueueObject(queue, nullptr, 4))
+				if (!_scene->runQueue(queue, 4))
 					warning("sc29::CountLoopBeardeds: m_scene->RunQueue() returned false!");
 				_bearders[i]._walking = false;
 				_bearders[i]._counter = 0;
@@ -369,7 +369,7 @@ void Sc29Controller::countLoopBeardeds(uint32 elapsed) {
 				ani->setStatic(ST_BRDCMN_RIGHT, false);
 				MessageQueue *queue = new MessageQueue(_scene->findMessageQueue(QU_SC29_BRDOUT2), 0, 0);
 				queue->setObjectCopyAll(_bearders[i]._ani->_copyId);
-				if (!_scene->runQueueObject(queue, nullptr, 4))
+				if (!_scene->runQueue(queue, 4))
 					warning("sc29::CountLoopBeardeds: m_scene->RunQueue() returned false!");
 				_bearders[i]._walking = false;
 				_bearders[i]._counter = 0;
@@ -386,8 +386,6 @@ void Sc29Controller::calcScore() {
 
 // CSc29Controller::CanShowHelp (18D948): not while the arcade interface is shown
 bool Sc29Controller::canShowHelp() {
-	if (!controllerRunsSceneLogic())
-		return FPController::canShowHelp();
 	return g_ngi->arcadeInterface().getState() == ArcadeInterface::kHidden;
 }
 
@@ -400,7 +398,7 @@ void Sc29Controller::doJumptoL() {
 	if (!_scene->runQueue(QU_SC29_MANTO_L, 2))
 		warning("sc29::DoJumptoL: m_scene->RunQueue() returned false!");
 	_arcadeIsOn = true;
-	if (g_ngi->getStateId(sO_LeftPipe_29) != g_ngi->getStateValue(sO_LeftPipe_29, sO_IsOpened)) {
+	if (g_ngi->getState(sO_LeftPipe_29) != sO_IsOpened) {
 		g_ngi->_hintManager->showHint(_scene, 0, 0);
 		g_ngi->_hintManager->setHideCondition(_scene, 0);
 		// CFPController::FlurryArcadeStart (the analytics event of the start of the arcade) is not ported
@@ -451,7 +449,7 @@ void Sc29Controller::onClickPorter() {
 		_manX = center.x;
 		_manY = center.y;
 		if (fabsf(351.0f - _manX) <= 3.0f && fabsf(443.0f - _manY) <= 3.0f) {
-			if (!man->currMovement() && man->currStatics()->_staticsId == ST_MAN_RIGHT && !(man->_flags & 8)) {
+			if (!man->currMovement() && man->getStaticsId() == ST_MAN_RIGHT && !(man->_flags & 8)) {
 				doJumptoL();
 				return;
 			}
@@ -466,7 +464,7 @@ void Sc29Controller::onClickPorter() {
 		_manX = center.x;
 		_manY = center.y;
 		if (fabsf(1582.0f - _manX) <= 3.0f && fabsf(445.0f - _manY) <= 3.0f) {
-			if (!man->currMovement() && man->currStatics()->_staticsId == ST_MAN_RIGHT && (man->_flags & 8)) {
+			if (!man->currMovement() && man->getStaticsId() == ST_MAN_RIGHT && (man->_flags & 8)) {
 				doJumptoR();
 				return;
 			}
@@ -572,7 +570,7 @@ void Sc29Controller::doWinArcadeNow() {
 		_scene->runQueue(QU_SC29_ESCAPE, 2);
 	}
 	_manSpeed = _manSpeed * 4.0f;
-	g_ngi->setState(sO_LeftPipe_29, g_ngi->getStateValue(sO_LeftPipe_29, sO_IsOpened));
+	g_ngi->setState(sO_LeftPipe_29, sO_IsOpened);
 	g_ngi->_exitManager->setExitState(PIC_SC29_LTRUBA, 1);
 }
 
@@ -842,7 +840,7 @@ bool Sc29Controller::onMouseLKeyUp(uint32 id, float x, float y) {
 	const bool result = FPController::onMouseLKeyUp(id, x, y);
 	if (!controllerRunsSceneLogic())
 		return result;
-	if (!result && !_manIsRiding && !_arcadeIsOn && _porter->hit((int)x, (int)y))
+	if (!result && !_manIsRiding && !_arcadeIsOn && _porter->visibleHit(x, y))
 		onClickPorter();
 	return result;
 }
@@ -912,7 +910,7 @@ void Sc29Controller::onMessage(const Common::String &message, const Common::Stri
 	} else if (message == "MSG_SC29_STOP_HITQUEUE") {
 		_hitQueue = nullptr;
 	} else if (message == "MSG_SC29_ENDARCADE") {
-		g_ngi->setState(sO_LeftPipe_29, g_ngi->getStateValue(sO_LeftPipe_29, sO_IsOpened));
+		g_ngi->setState(sO_LeftPipe_29, sO_IsOpened);
 		g_ngi->_exitManager->setExitState(PIC_SC29_LTRUBA, 1);
 	} else {
 		FPController::onMessage(message, param, queue);

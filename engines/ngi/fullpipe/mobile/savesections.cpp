@@ -24,6 +24,7 @@
 #include "ngi/ngi.h"
 #include "ngi/gameloader.h"
 #include "ngi/inventory.h"
+#include "ngi/savefiles.h"
 #include "ngi/saveext.h"
 #include "ngi/scene.h"
 #include "ngi/fullpipe/mobile/achievements.h"
@@ -41,12 +42,15 @@
 #include "ngi/fullpipe/mobile/statemanager.h"
 #include "ngi/fullpipe/mobile/taskmanager.h"
 #include "ngi/fullpipe/mobile/tutorialmanager.h"
+#include "ngi/pathmanager.h"
+#include "ngi/xmlwriter.h"
 
 namespace NGI {
 
 // The sections of the extension block, in the order of CSettings::Save (19F138)
 enum {
 	kSectionGame = MKTAG('G', 'A', 'M', 'E'),
+	kSectionStates = MKTAG('S', 'T', 'A', 'T'),
 	kSectionSettings = MKTAG('S', 'E', 'T', 'T'),
 	kSectionInventory = MKTAG('I', 'N', 'V', 'T'),
 	kSectionInventoryController = MKTAG('I', 'C', 'T', 'L'),
@@ -130,6 +134,17 @@ void NGIEngine::writeSaveSections(SaveExtension &extension) {
 		extension.add(kSectionSettings, stream);
 	}
 
+	if (_stateManager) {
+		// CSettings::Save (19F138): CStateManager::SaveXml(0), the section is states.sav
+		_stateManager->saveXml(false);
+		Common::String text;
+		if (saveFiles().read(_stateManager->getSavePath(false), text)) {
+			Common::MemoryWriteStreamDynamic stream(DisposeAfterUse::YES);
+			stream.writeString(text);
+			extension.add(kSectionStates, stream);
+		}
+	}
+
 	// the order of CSettings::Save; the achievements are the ones of the ScummVM (AchMan)
 	for (uint i = 0; i < ARRAYSIZE(kManagerSections); i++) {
 		Common::MemoryWriteStreamDynamic stream(DisposeAfterUse::YES);
@@ -147,8 +162,6 @@ bool NGIEngine::readSaveSections(const SaveExtension *extension, GameVar *object
 		_map->cleanXml();
 	if (_stateManager)
 		_stateManager->cleanXml(); // SetStartStates
-	if (_exitManager)
-		_exitManager->cleanXml();
 	if (_taskManager)
 		_taskManager->cleanXml();
 	if (_tutorialManager)
@@ -171,6 +184,10 @@ bool NGIEngine::readSaveSections(const SaveExtension *extension, GameVar *object
 		removeSceneInStack(0);
 	}
 
+	// the original runs this before RemoveCopies and then uses the freed arrows (D820)
+	if (_exitManager)
+		_exitManager->cleanXml();
+
 	// CBaseSettings::Load (ED27A)
 	cleanXml(false);
 
@@ -189,8 +206,15 @@ bool NGIEngine::readSaveSections(const SaveExtension *extension, GameVar *object
 	if (settingsSection && settingsSection->data.size() == 1)
 		settings().setIsCompleted(settingsSection->data[0] != 0);
 
-	if (_stateManager && objectStates)
+	// CSettings::Load: CStateManager::LoadXml(0) of states.sav, no SetActivity behind it
+	const SaveExtension::Section *states = extension ? extension->find(kSectionStates) : nullptr;
+	if (_stateManager && states) {
+		const char *text = reinterpret_cast<const char *>(states->data.data());
+		saveFiles().write(_stateManager->getSavePath(false), Common::String(text, states->data.size()));
+		_stateManager->loadXml(false);
+	} else if (_stateManager && objectStates) {
 		_stateManager->syncFromGameVar(objectStates);
+	}
 
 	// the achievements of the ScummVM stand in for achievements.sav
 	if (_achievementsManager)
@@ -218,13 +242,62 @@ bool NGIEngine::readSaveSections(const SaveExtension *extension, GameVar *object
 	return sceneId != 0;
 }
 
+// CGame::CanAddSceneInLoadList (FC20A)
+bool NGIEngine::canAddSceneInLoadList(Scene *scene) {
+	if (!scene || !scene->_serializable)
+		return false;
+
+	for (Common::List<Scene *>::iterator it = _loadList.begin(); it != _loadList.end(); ++it) {
+		if ((*it)->_sceneId == scene->_sceneId) {
+			_loadList.erase(it);
+			_loadList.push_back(scene);
+			return false;
+		}
+	}
+	return true;
+}
+
+// CGame::AddSceneInLoadList (FC25C)
+void NGIEngine::addSceneInLoadList(Scene *scene) {
+	if (canAddSceneInLoadList(scene))
+		_loadList.push_back(scene);
+}
+
+// CGame::AddScenesInLoadList (FC2F8): CGame +56, the scenes in the order they were made
+void NGIEngine::addScenesInLoadList() {
+	for (SceneTagList::iterator tag = _gameProject->_sceneTagList->begin(); tag != _gameProject->_sceneTagList->end(); ++tag) {
+		if (tag->_scene && tag->_initialized)
+			addSceneInLoadList(tag->_scene);
+	}
+}
+
+// CGame::GetSavePath (FCC8C)
+Common::String NGIEngine::getSavePath(bool temp) {
+	return PathManager::savePath(temp) + "/" + "game.sav";
+}
+
+// CGame::GetXmlData (FC314)
+void NGIEngine::getXmlData(Common::String &text) {
+	xmlOpenNodeWithAttr(text, "GAME");
+	xmlStartChildren(text);
+	for (const Scene *scene : _loadList) {
+		xmlOpenNodeWithAttr(text, "SCENE");
+		xmlSerializeString(text, "id", _gameProject->_objectIds.findName(static_cast<uint16>(scene->_sceneId)));
+		xmlCloseNodeWithAttr(text);
+	}
+	xmlCloseNode(text, "GAME");
+}
+
 // CGame::SaveXml (FCEB0): the ScummVM save stands in for the files (D60), no scene state
 void NGIEngine::saveXml(bool temp) {
 	if (temp) {
-		warnOnce("CGame::SaveXml(true): the snapshot of the start of a queue is not written");
+		warnOnce("CGame::SaveXml(true): only CGame::OnStartQueue writes a snapshot, by CGObject::SaveXml");
 		return;
 	}
 	saveAutosaveIfEnabled();
+	// only the last scene stays in the load list
+	while (_loadList.size() > 1)
+		_loadList.pop_front();
 }
 
 // CGame::LoadXml (FCDD8): the load is readSaveSections
@@ -236,9 +309,9 @@ static bool sceneIdGreater(const Scene *a, const Scene *b) {
 	return a->_sceneId > b->_sceneId;
 }
 
-// CGame::CleanXml (FCF9E): the load list is not ported
+// CGame::CleanXml (FCF9E)
 void NGIEngine::cleanXml(bool settingsToo) {
-	warnOnce("CGame::CleanXml: the load list of the scenes is not ported");
+	_loadList.clear();
 	if (settingsToo)
 		settings().cleanXml();
 	if (_inventory)

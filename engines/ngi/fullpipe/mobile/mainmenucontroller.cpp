@@ -40,6 +40,7 @@
 #include "ngi/fullpipe/mobile/platformservices.h"
 #include "ngi/fullpipe/mobile/settings.h"
 #include "ngi/fullpipe/mobile/map.h"
+#include "ngi/fullpipe/mobile/notebook.h"
 #include "ngi/fullpipe/mobile/statemanager.h"
 #include "ngi/fullpipe/mobile/taskmanager.h"
 #include "ngi/fullpipe/mobile/tutorialmanager.h"
@@ -74,22 +75,22 @@ GuiElement *guiElement(Scene *scene, const char *id) {
 GameObject *findVisibleObjectAt(Scene *scene, float x, float y) {
 	GameObject *found = nullptr;
 	for (PictureObject *picture : scene->_pictureObjects) {
-		if ((picture->_flags & 4) && picture->hit((int)x, (int)y) && (!found || picture->_z < found->_z))
+		if ((picture->_flags & 4) && picture->visibleHit(x, y) && (!found || picture->_z < found->_z))
 			found = picture;
 	}
 	for (GameObject *object : scene->_roamingObjects) {
 		if (object->_objtype != kObjTypePictureObject)
 			continue;
 		PictureObject *picture = static_cast<PictureObject *>(object);
-		if ((picture->_flags & 4) && picture->hit((int)x, (int)y) && (!found || picture->_z < found->_z))
+		if ((picture->_flags & 4) && picture->visibleHit(x, y) && (!found || picture->_z < found->_z))
 			found = picture;
 	}
 	for (AniObject *ani : scene->_renderableAnis) {
-		if ((ani->_flags & 4) && ani->hit((int)x, (int)y) && (!found || ani->_z < found->_z))
+		if ((ani->_flags & 4) && ani->visibleHit(x, y) && (!found || ani->_z < found->_z))
 			found = ani;
 	}
 	for (AniObject *ani : scene->getRoamingAnis()) {
-		if ((ani->_flags & 4) && ani->hit((int)x, (int)y) && (!found || ani->_z < found->_z))
+		if ((ani->_flags & 4) && ani->visibleHit(x, y) && (!found || ani->_z < found->_z))
 			found = ani;
 	}
 	return found;
@@ -130,7 +131,7 @@ void MainMenuController::checkTutorial() {
 		_tutorial = "UNDEF";
 }
 
-// CMainMenu::RestartGame (19B4F8); the settings and the load list are not ported
+// CMainMenu::RestartGame (19B4F8); the settings are not ported
 void MainMenuController::restartGame() {
 	ArcadeInterface &arcade = g_ngi->arcadeInterface();
 	if (arcade.getState() != ArcadeInterface::kHidden)
@@ -177,7 +178,8 @@ void MainMenuController::restartGame() {
 	// CFlurryEventManager::CleanXml: the analytics are not ported
 	g_ngi->arcadeInterface().cleanProgress();
 
-	warnOnce("CGame::AddScenesInLoadList and ClearLoadList: the load list of the scenes is not ported");
+	g_ngi->addScenesInLoadList();
+	g_ngi->_loadList.clear(); // CGame::ClearLoadList (FCF8A)
 	setScene(SC_INTRO1, 0);
 	// the two CSettings::Save calls of the original (all scenes, none) are one autosave here
 	g_ngi->settings().save();
@@ -287,12 +289,12 @@ void MainMenuController::onMessage(const Common::String &message, const Common::
 	} else if (message == "MSG_SKIP_PURCHASE" || message == "MSG_INIT_BUTTONS") {
 		initButtons();
 	} else if (message == "PURCHASE_COMPLETED") {
-		warnOnce("CSettings::GetUnlockId and SetIsFull: the settings are not ported (no purchase unlocks the full version)");
-		const Common::String unlockId; // CSettings::GetUnlockId
-		if (param == unlockId) {
+		if (param == g_ngi->settings().getUnlockId()) {
+			g_ngi->settings().setIsFull(true);
 			initButtons();
 		} else {
-			warnOnce("CNotebookController::OnPurchaseCompleted: not ported");
+			Scene *notebook = g_ngi->findScene(SC_NOTEBOOK);
+			static_cast<Notebook *>(notebook->_controller.get())->onPurchaseCompleted(param, true);
 		}
 	}
 }

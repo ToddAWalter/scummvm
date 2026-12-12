@@ -86,7 +86,7 @@ PhysicalObject *find(Scene &scene, const Common::String &name) {
 	uint32 id = 0;
 	g_ngi->_gameProject->_objectIds.findId(name, id);
 	for (PhysicalObject *object : scene._physListener->_objects) {
-		if (object->_id == static_cast<int16>(id))
+		if (object->_id == static_cast<int>(id))
 			return object;
 	}
 	return nullptr;
@@ -164,7 +164,7 @@ void checkJoint(Scene &scene, PhysicalObject *anchor, PhysicalObject *swing) {
 	attr(body2, "x", "0");
 	attr(body2, "y", "0");
 
-	Joint *built = listener._jointBuilder->buildJoint(doc.first());
+	Joint *built = listener._jointBuilder->buildJoint(*doc.first());
 	check(built != nullptr, "the joint builder makes a distance joint");
 	if (!built)
 		return;

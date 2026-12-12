@@ -70,7 +70,7 @@ void Sc33Controller::turnVent(AniObject *vent) {
 	if (vent->_copyId == 2) {
 		if (isState(sO_Mug, sO_In_33_OnTap)) {
 			if (_scene->findMessageQueue(QU_SC33_MUGFALL))
-				_scene->runQueueWithAni(QU_SC33_MUGFALL, _mug, 2);
+				_scene->runQueueObject(_scene->findMessageQueue(QU_SC33_MUGFALL), _mug, 2);
 		}
 	}
 	if (vent->currStatics()->_staticsId == ST_VNT33_DOWN)
@@ -113,7 +113,7 @@ void Sc33Controller::onClickVent(AniObject *vent) {
 
 // CSc33Controller::TestKubikVents (1919EC)
 void Sc33Controller::testKubikVents() {
-	const int x = _kubik->getPosition().x;
+	const int x = static_cast<int>(_kubik->getPositionF().x);
 	for (int i = 0; i < 9; i++) {
 		if (((_kubikX - _ventX[i]) ^ (x - _ventX[i])) < 0 && _ventOpen[i] != _ventTarget[i])
 			turnVent(_scene->findAniObjectById(ANI_VENT_33, i));
@@ -198,10 +198,10 @@ void Sc33Controller::onShow() {
 	}
 	if (isState(sO_Cube, sO_In_33)) {
 		MessageQueue *queue = copyQueue(_scene, QU_KBK33_START);
-		_scene->runQueueObject(queue, nullptr, 3);
+		_scene->runQueue(queue, 3);
 	}
 	for (int i = 0; i != 9; i++)
-		_ventX[i] = _scene->findAniObjectById(ANI_VENT_33, i)->getPosition().x;
+		_ventX[i] = static_cast<int>(_scene->findAniObjectById(ANI_VENT_33, i)->getPositionF().x);
 	if (g_ngi->lift().isButtonEnabled(sO_Level6)) {
 		_scene->_behaviorController->disableAllMusic();
 		enableSound(SND_MUS_19, true);
@@ -304,7 +304,7 @@ void Sc33Controller::onMessage(const Common::String &message, const Common::Stri
 	} else if (message == "MSG_SC33_UPDATEKUBIK") {
 		_kubik = _scene->findAniObjectById(ANI_KUBIK, 0);
 		if (_kubik)
-			_kubikX = _kubik->getPosition().x;
+			_kubikX = static_cast<int>(_kubik->getPositionF().x);
 	} else if (message == "MSG_HIDE_MUG") {
 		_mug->_flags &= ~4;
 	} else if (message == "MSG_SC33_ACTIVATE_USE_CACTUS") {

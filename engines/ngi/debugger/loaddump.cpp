@@ -170,7 +170,6 @@ void LoadDump::dumpPicture(PictureObject *picture) {
 	dumpObject(*picture);
 	if (picture->_picture)
 		line(Common::String::format("\ttexture %s xy %d,%d", textureText(*picture->_picture).c_str(), picture->_picture->_x, picture->_picture->_y));
-	line(Common::String::format("\tregion %s", rectText(picture->_hitRegion).c_str()));
 }
 
 void LoadDump::dumpPhase(const Phase *phase, int index, const Movement *movement) {
@@ -323,7 +322,7 @@ void LoadDump::dumpMotionController(const MotionController *controller, const ch
 			dumpReact(link->_movGraphReact, (more + "\t").c_str());
 		}
 	} else if (const MctlLadder *ladder = dynamic_cast<const MctlLadder *>(controller)) {
-		line(Common::String::format("%sLADDER xyz %d,%d,%d step %d,%d entry %d,%d anis %u", indent, ladder->_x, ladder->_y, ladder->_z, ladder->_stepX, ladder->_stepY, ladder->_entryOffsetX,
+		line(Common::String::format("%sLADDER xyz %g,%g,%d step %g,%g entry %g,%g anis %u", indent, ladder->_x, ladder->_y, ladder->_z, ladder->_stepX, ladder->_stepY, ladder->_entryOffsetX,
 			ladder->_entryOffsetY, ladder->_ladmovements.size()));
 	} else if (controller) {
 		line(Common::String(indent) + "OTHER controller");

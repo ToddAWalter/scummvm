@@ -45,7 +45,7 @@ void setScene(int sceneId, int entranceId) {
 
 // CStateManager::GetState(object) == the state
 bool hasState(const char *object, const char *state) {
-	return g_ngi->getStateId(object) == g_ngi->getStateValue(object, state);
+	return g_ngi->getState(object) == state;
 }
 
 } // End of anonymous namespace
@@ -347,7 +347,7 @@ void MapWindowController::setScroll(float x, float y) {
 	_scrollX = x;
 	_scene->_x = x;
 	_scene->_y = y;
-	if (_scene->hasWidescreenBars())
+	if (g_ngi->_render._widescreen)
 		return;
 
 	const float margin = g_ngi->_wideOfs;

@@ -73,11 +73,65 @@ Command::Command(Command *src) : Message(*src) {
 	_parId = src->_parId;
 }
 
+// CCommand::CCommand(CmdCommand, bool) (10CA08); the queue that gets it owns it (_excFlags 2)
+Command::Command(int kind, bool wait) {
+	_cmd = kind;
+	_wait = wait;
+	_field_3C = 1;
+	_messageNum = 0;
+	_excFlags = 2;
+	_parId = 0;
+}
+
+// CCommand::CCommand(CmdCommand) (10CA38)
+Command::Command(int kind) {
+	_cmd = kind;
+	_wait = false;
+	_field_3C = 1;
+	_messageNum = 0;
+	_excFlags = 2;
+	_parId = 0;
+}
+
+// CCommand::CCommand (10EDBC): the kind is the index, the names are compared in upper case
+static const char *const kCommandNames[] = {
+	"", "SHOW", "HIDE", "START_MOVEMENT", "TALK", "MESSAGE", "SETSCENE", "SOUND", "MOVIE", "START_SLIDING",
+	"SET_VES_INTERACTION", "SET_ACTIVE_INTERACTION", "USER", "MOVETO", "ADD_INV_ITEM", "REMOVE_INV_ITEM", "FADE",
+	"SET_IMPORTANCE_INTERACTION", "REMOVE_ALL_INV", "ENABLE_BHVR", "SET_FLAGS", "POP_SCENE", "PAUSE", "STOP_MOVEMENT",
+	"QUEUE", "SET_STATIC"
+};
+
+// CCommand::CCommand(CXmlNode &) (10EDBC): "cmd" number or name, "wait", the rest are parameters
+Command::Command(const XmlNode &node) {
+	_field_3C = 1;
+	_messageNum = 0;
+	_excFlags = 2;
+	_parId = 0;
+	_wait = node.attrBool("wait", false);
+	int kind = node.attrInt("cmd", 0);
+	if (kind == 0) {
+		Common::String name = node.attrStr("cmd", "");
+		name.toUppercase();
+		for (int i = 1; i < static_cast<int>(ARRAYSIZE(kCommandNames)); i++) {
+			if (name == kCommandNames[i]) {
+				kind = i;
+				break;
+			}
+		}
+	}
+	for (uint i = 0; i < node.attrCount(); i++) {
+		const Common::String name = node.attrName(i);
+		if (name != "cmd" && name != "wait" && !_args.contains(name))
+			_args[name] = node.attrValue(i);
+	}
+	_cmd = commandKindFromOriginal(kind);
+}
+
 Command *Command::createClone() {
 	return new Command(this);
 }
 
-Command::Command(int16 parentId, int messageKind, int messageNum, int x, int y, int a7, int a8, int sceneClickX, int sceneClickY, int a11) :
+Command::Command(int parentId, int messageKind, int messageNum, int x, int y, int a7, int a8, int sceneClickX, int sceneClickY, int a11) :
 	Message(parentId, messageKind, x, y, a7, a8, sceneClickX, sceneClickY, a11) {
 	_field_3C = 1;
 	_messageNum = messageNum;
@@ -138,7 +192,7 @@ static const char *exCommandType2str(int type) {
 bool Command::load(MfcArchive &file) {
 	debugC(5, kDebugLoading, "Command::load()");
 
-	_parentId = file.readUint16LE();
+	_parentId = file.readSint16LE();
 	_cmd = file.readUint32LE();
 	_x = file.readSint32LE();
 	_y = file.readSint32LE();
@@ -177,8 +231,11 @@ float Command::getParamFloat(const char *name, float defaultValue) const {
 	return static_cast<float>(strtod(_args.getVal(name).c_str(), nullptr));
 }
 
+// CCommand::SetParamFloat (10F494)
 void Command::setParamFloat(const char *name, float value) {
 	_args[name] = Common::String::format("%f", value);
+	if (g_ngi->_gameVersion >= 201509) // the Windows handlers read the fields
+		return;
 	if (!strcmp(name, "x"))
 		_x = (int)value;
 	else if (!strcmp(name, "y"))
@@ -195,8 +252,11 @@ int Command::getParamInt(const char *name, int defaultValue) const {
 	return _args.contains(name) ? atoi(_args.getVal(name).c_str()) : defaultValue;
 }
 
+// CCommand::SetParamInt (10F384)
 void Command::setParamInt(const char *name, int value) {
 	_args[name] = Common::String::format("%d", value);
+	if (g_ngi->_gameVersion >= 201509) // the Windows handlers read the fields
+		return;
 	if (!strcmp(name, "x"))
 		_x = value;
 	else if (!strcmp(name, "y"))
@@ -207,9 +267,9 @@ void Command::setParamInt(const char *name, int value) {
 		_param = value;
 }
 
+// CCommand::SetObjectCopy (10F45C)
 void Command::setObjectCopy(int copyId) {
-	_args["copy"] = Common::String::format("%d", copyId);
-	_param = copyId;
+	setParamInt("copy", copyId);
 }
 
 // the table of CommandKind: the kind of ours for the kind of the Android CCommand
@@ -387,7 +447,7 @@ Message::Message() {
 	_armed = 0;
 }
 
-Message::Message(int16 parentId, int messageKind, int x, int y, int z, int a7, int sceneClickX, int sceneClickY, int a10) {
+Message::Message(int parentId, int messageKind, int x, int y, int z, int a7, int sceneClickX, int sceneClickY, int a10) {
 	_cmd = messageKind;
 	_parentId = parentId;
 	_x = x;
@@ -456,7 +516,7 @@ MessageQueue::MessageQueue() {
 MessageQueue::MessageQueue(int dataId) {
 	_field_14 = nullptr;
 	_parId = 0;
-	_queueId = dataId;
+	_queueId = static_cast<int16>(dataId); // the Windows ids are words
 	_id = g_ngi->_globalMessageQueueList->compact();
 	// a one-run queue made by the code: the scene deletes it after it stops
 	_deleteAfter = g_ngi->_gameVersion >= 201509;
@@ -486,14 +546,14 @@ MessageQueue::MessageQueue(Scene *scene, bool deleteAfter, int interruptState) {
 // CMessageQueue::CheckId (10C72A)
 void MessageQueue::checkId(uint id) {
 	if (id != 0 && _queueId == 0)
-		_queueId = static_cast<int16>(id);
+		_queueId = id;
 }
 
 // CMessageQueue::Init (10FFE0)
 void MessageQueue::init(const XmlNode &node) {
 	// CGObject::Init (FE930), CGameObject::Init (EF26C)
 	_serializable = node.attrBool("serializable", true);
-	_queueId = static_cast<int16>(g_ngi->_gameProject->_objectIds.find(node.attrStr("id", "")));
+	_queueId = g_ngi->_gameProject->_objectIds.find(node.attrStr("id", ""));
 	_flags = node.attrInt("flags", 0);
 	_title = node.attrStr("title", "empty");
 	_locale = node.attrBool("locale", false);
@@ -502,9 +562,7 @@ void MessageQueue::init(const XmlNode &node) {
 	for (uint i = 0; i < node.childCount(); i++) {
 		if (node[i].name() != "COMMAND")
 			continue;
-		Command *cmd = createCommandFromXml(node[i]);
-		if (cmd) // nullptr: the command is dropped (D14 tolerances)
-			addCommandToEnd(cmd);
+		addCommandToEnd(new Command(node[i]));
 	}
 	_interruptState = checkInterruptable();
 	if (node.checkAttr("uninterruptable"))
@@ -582,7 +640,7 @@ MessageQueue::~MessageQueue() {
 bool MessageQueue::load(MfcArchive &file) {
 	debugC(5, kDebugLoading, "MessageQueue::load()");
 
-	_queueId = file.readUint16LE();
+	_queueId = static_cast<int16>(file.readUint16LE());
 
 	int count = file.readUint16LE();
 
@@ -675,7 +733,9 @@ bool MessageQueue::run(AniObject *ani) {
 		}
 		if (!scene)
 			scene = g_ngi->getCurrentScene();
-		return scene && scene->runQueueObject(this, ani, 4);
+		if (!scene)
+			return false;
+		return ani ? scene->runQueueObject(this, ani, 4) : scene->runQueue(this);
 	}
 	if (checkGlobalExCommandList1() && checkGlobalExCommandList2()) {
 		if (!(getFlags() & kInGlobalQueue)) {
@@ -869,10 +929,12 @@ void MessageQueue::run(int interruptState) {
 
 // CMessageQueue::Execute (10F59C): the queue polls (Update), the executors do not report back
 void MessageQueue::execute(Command *cmd) {
-	// the Windows scene code finds the queue of a command by this number (getMessageQueueById)
-	cmd->_parId = _id;
 	MessageQueue *outer = s_executingQueue;
-	s_executingQueue = this;
+	if (g_ngi->_gameVersion < 201509) {
+		// the Windows scene code finds the queue of a command by this number (getMessageQueueById)
+		cmd->_parId = _id;
+		s_executingQueue = this;
+	}
 	switch (cmd->_cmd) {
 	case kCmdSetFlags:
 		executeCmdSetFlags(cmd);
@@ -1239,11 +1301,11 @@ void MessageQueue::executeCmdPopScene(Command *) {
 }
 
 // The object of ExecuteCmdShow: "ani" or "aniId", else "pic" or "objId"
-static GameObject *showObject(Scene *scene, const Command *cmd) {
+static GameObject *showObject(Scene *scene, const Command *cmd, bool byAni) {
 	const int copy = cmd->getParamInt("copy", 0);
 	const Common::String ani = cmd->getParamString("ani", "");
 	GameObject *object = nullptr;
-	if (!ani.empty() || cmd->getParamInt("aniId", 0) != 0) {
+	if (byAni) {
 		uint32 id = findId(ani);
 		object = scene->findVisibleObject(id, copy);
 		if (!object) {
@@ -1264,12 +1326,14 @@ static GameObject *showObject(Scene *scene, const Command *cmd) {
 // CMessageQueue::ExecuteCmdShow (10CE00): SetStatic of the movement, SetPos (slot 80), visible
 void MessageQueue::executeCmdShow(Command *cmd) {
 	Scene *scene = commandScene(_scene, cmd);
-	GameObject *object = scene ? showObject(scene, cmd) : nullptr;
+	const bool byAni = !cmd->getParamString("ani", "").empty() || cmd->getParamInt("aniId", 0) != 0;
+	GameObject *object = scene ? showObject(scene, cmd, byAni) : nullptr;
 	if (!object) {
 		warning("Can't find the object of CMD_SHOW");
 		return;
 	}
-	if (object->_objtype == kObjTypeStaticANIObject) {
+	// the original sets the statics only for a command that names an animation
+	if (byAni && object->_objtype == kObjTypeStaticANIObject) {
 		AniObject *ani = static_cast<AniObject *>(object);
 		const bool mirror = cmd->getParamBool("mirror", (ani->_flags & 8) != 0);
 		uint32 staticId = findId(cmd->getParamString("static", ""));
@@ -1440,8 +1504,6 @@ void MessageQueue::update(uint32 elapsed) {
 	if (_state != 2)
 		return;
 	Command *cmd = getCommandByIndex(_curIndex);
-	if (!cmd)
-		return;
 	switch (cmd->_cmd) {
 	case kCmdStartMovement:
 		updateCmdStartMove(cmd);
@@ -1474,7 +1536,6 @@ void MessageQueue::update(uint32 elapsed) {
 		updateCmdQueue(cmd);
 		break;
 	default:
-		// TALK, MOVIE and FADE have no command kind here: the loader does not make them
 		break;
 	}
 }
@@ -1793,8 +1854,6 @@ int MessageQueue::activateExCommandsByKind(int kind) {
 MessageQueue *GlobalMessageQueueList::getMessageQueueById(int id) {
 	if (g_ngi->_gameVersion >= 201509) {
 		// the queues belong to their scenes (CScene +212 / +236), ids are never reused
-		if (s_executingQueue && s_executingQueue->_id == id)
-			return s_executingQueue;
 		if (id <= 0 || !g_ngi->_gameProject || !g_ngi->_gameProject->_sceneTagList)
 			return nullptr;
 		for (SceneTag &tag : *g_ngi->_gameProject->_sceneTagList) {

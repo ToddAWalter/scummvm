@@ -26,6 +26,7 @@
 #include "common/hashmap.h"
 #include "common/str.h"
 
+#include "ngi/gobject.h"
 #include "ngi/xmlnode.h"
 
 namespace Common {
@@ -95,9 +96,9 @@ public:
 	void init(const char *path);
 
 	/** CObjHelperManager::GetSavePath (160F48, vtable slot 6): the file of the saved state */
-	Common::String getSavePath() const;
+	Common::String getSavePath(bool temp);
 	/** CObjHelperManager::GetXmlData (1609F0, slot 7) */
-	void getXmlData();
+	void getXmlData(Common::String &text);
 	/** CObjHelperManager::SetXmlData (160E20, slot 8): "objHelperCount" */
 	void setXmlData(const XmlNode &node);
 	/** GetXmlData and SetXmlData for the savegames */
@@ -157,10 +158,10 @@ private:
 };
 
 /** CObjHelperHint (CSingleton), objhints.xml: glow (ANI_REACT) on objects that give items */
-class ObjHelperHint {
+class ObjHelperHint : public GObject {
 public:
 	ObjHelperHint();
-	~ObjHelperHint();
+	~ObjHelperHint() override;
 
 	/** CObjHelperHint::Init (160824): reads objhints.xml */
 	void init(const char *path);

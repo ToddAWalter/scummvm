@@ -36,14 +36,12 @@
 
 namespace NGI {
 
+// CCommand(CmdMsg, wait) with the parameters "msg" and "param"
 Command *messageCommand(const char *name, int wait, int excFlags, const char *param) {
-	uint32 id = 0;
-	g_ngi->_gameProject->_objectIds.findId(name, id);
-	Command *command = new Command(0, kCmdMessage, id, 0, 0, 0, wait, 0, 0, 0);
-	command->_messageName = name;
-	command->_args["msg"] = name;
+	Command *command = new Command(kCmdMessage, wait != 0);
+	command->setParamString("msg", name);
 	if (param)
-		command->_args["param"] = param;
+		command->setParamString("param", param);
 	command->_excFlags |= excFlags;
 	return command;
 }
@@ -106,7 +104,7 @@ Command *setSceneCommand(int sceneId, int entranceId, const char *scene, const c
 }
 
 bool isState(const char *object, const char *state) {
-	return g_ngi->getStateId(object) == g_ngi->getStateValue(object, state);
+	return g_ngi->getState(object) == state;
 }
 
 bool isSoundPlayed(int soundId) {
@@ -175,9 +173,10 @@ void doSetScene() {
 	GameLoader *loader = g_ngi->_gameLoader.get();
 	if (!loader->_preloadSceneId)
 		return;
-	if (!loader->setScene(loader->_preloadSceneId, loader->_preloadEntranceId))
+	if (!loader->setScene(loader->_preloadSceneId, loader->_preloadEntranceId)) {
 		warning("doSetScene: could not enter the scene %d", loader->_preloadSceneId);
-	loader->_preloadSceneId = loader->_preloadEntranceId = 0;
+		loader->_preloadSceneId = loader->_preloadEntranceId = 0;
+	}
 }
 
 void dimScreen(float opacity) {

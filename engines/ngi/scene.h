@@ -118,8 +118,6 @@ class Scene : public Background {
 	Dims _dims;
 	/** +348 (drawOffset): 0 draws into the widescreen margins, else black bars; -1 decides by width */
 	int _drawOffset = -1;
-	/** The widescreen flag of CRender::SetSrcRect (CRender +32): black bars over the margins */
-	bool hasWidescreenBars() const;
 	Common::ScopedPtr<GuiManager> _guiManager;
 	/** XML PHYSICS (+56): the Box2D world and the physical objects (physics.h) */
 	Common::ScopedPtr<PhysListener> _physListener;
@@ -149,6 +147,8 @@ class Scene : public Background {
 	/** CScene::SaveXml (11F508) and LoadXml (11F522): the scene, then its controller */
 	void saveXml(bool temp) override;
 	void loadXml(bool temp) override;
+	/** CScene::GetXmlData (1201A4): the scene node with its serializable objects */
+	void getXmlData(Common::String &text) override;
 	/** CScene::SetXmlData (123E10): the scene node with its objects */
 	void setXmlData(const XmlNode &node) override;
 	/** CScene::CleanXml (121770): the design node again */
@@ -168,6 +168,9 @@ class Scene : public Background {
 	bool _soundPaused = false;
 	bool isSoundPaused() const { return _soundPaused; }
 	void setSoundPause(bool paused) { _soundPaused = paused; }
+	/** CScene::Suspend (11FF76), Resume (120E84) */
+	void suspend();
+	void resume();
 	/** CScene +37 (SCENE putPrev): the scene is drawn over the one below it instead of replacing it */
 	bool _putPrev = false;
 	/** CScene +352 ("waitscreen", default true): show the wait screen while the textures load */
@@ -180,8 +183,8 @@ class Scene : public Background {
 	/** CScene +340: id of the last started queue; +5 is GObject::_snapshotTaken */
 	int _runningQueueId = -1;
 	/** CScene::OnShow (12129C) / OnHide (121C12) */
-	virtual void onShow();
-	virtual void onHide();
+	void onShow() override;
+	void onHide() override;
 	/** the +5 branch of OnShow and OnHide */
 	void loadSnapshots();
 	/** CScene::OnMouseLKeyDown ...: controller (Top), GUI, controller */
@@ -218,12 +221,20 @@ class Scene : public Background {
 	Common::Array<MessageQueue *> _madeQueues;
 	/** Made queues whose key was taken: the original's map did not take them, they are never polled */
 	Common::Array<MessageQueue *> _unmappedQueues;
+	/** the further entries in the map +212 of a queue added again */
+	struct QueueEntry {
+		uint _key;
+		MessageQueue *_queue;
+	};
+	Common::Array<QueueEntry> _requeued;
 	/** CScene +264: key of the next made queue; initFromDocument sets 0 */
 	uint _queueCounter = 0x10000;
 	/** CScene +38: set by OnShow, the objects and queues are updated only after it */
 	bool _shown = false;
 	/** The queue of the map after the key (the map of the original is ordered by key) */
-	MessageQueue *nextQueueByKey(bool first, uint key) const;
+	MessageQueue *nextQueueByKey(bool first, uint &key) const;
+	bool isEnteredQueue(const MessageQueue *queue) const;
+	void insertQueue(MessageQueue *queue, uint key);
 	/** CScene +236 (>= 201509): the interaction queues (AddInteractionQueue), owned, polled too */
 	Common::Array<MessageQueue *> _interactionQueues;
 	/** CScene +260: key of the next interaction queue (AddInteractionQueue), 0 after CScene::Init */
@@ -255,6 +266,7 @@ class Scene : public Background {
 	bool load(MfcArchive &file) override;
 
 	void initStaticANIObjects();
+	using GameObject::init;
 	void init();
 	virtual void render(bool clear = true);
 	void renderMiddleLayer();
@@ -263,6 +275,8 @@ class Scene : public Background {
 	void renderDebug();
 	void drawContent(int minPri, int maxPri, bool drawBG);
 	void updateScrolling();
+	/** the camera in whole pixels, as the rasterizer places the float CScene +40, +44 (D800) */
+	Common::Point getPixelScroll() const;
 	void updateScrolling2();
 
 	/** Returns true if the scene may need redrawing. */
@@ -274,12 +288,16 @@ class Scene : public Background {
 	bool updateObjects(int counterdiff);
 
 	AniObject *getAniMan();
-	AniObject *findAniObjectById(int obj, int a3);
+	AniObject *findAniObjectById(int obj, int copyId);
+	/** copy -1: any copy (not in CScene::FindAniObject) */
+	AniObject *findAniObjectByCopy(int obj, int copyId = -1);
 	AniObject *getStaticANIObject1ByName(const Common::String &name, int a3);
 	MessageQueue *findMessageQueue(int messageId);
 	// CScene::RunQueue (1225A4): false without such a queue; interruptState 4 keeps the queue's own;
 	// from >= 201509 the queue itself runs (again if running), before that a copy of the template
 	bool runQueue(int queueId, int interruptState = 4, bool setHero = false);
+	/** CScene::RunQueue (12287E): a queue the code made */
+	bool runQueue(MessageQueue *queue, int interruptState = 4, bool setHero = false);
 	/** CScene::AddQueue (12285A): the scene owns the queue from now on and Update polls it */
 	void addQueue(MessageQueue *queue);
 	/** CScene::AddQueue (122934): with the key of the queue (CFPController::CopyCommonQeueus) */
@@ -356,7 +374,9 @@ class Scene : public Background {
 	/** CScene::GetVisObjsVHitInteract (122A9C): hit objects without flag 8, lowest z first */
 	void getVisObjsVHitInteract(Common::Array<GameObject *> &result, float x, float y);
 	/** CScene::GetVisObjVHitInteract (11FE6C): the first of them */
-	GameObject *getVisObjVHitInteract(float x, float y);
+	GameObject *getVisObjVHitInteract(int x, int y);
+	/** CScene::GetVisObjVHit (11FDE0) */
+	GameObject *getVisObjVHit(float x, float y);
 	/** CScene::FindAniObject (11F8A8): the hit object of the lowest z, no flag test */
 	GameObject *findAniObjectAt(float x, float y);
 	AniObject *findAniObjectAtPos(int x, int y);

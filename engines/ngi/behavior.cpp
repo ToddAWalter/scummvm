@@ -26,6 +26,7 @@
 #include "ngi/statics.h"
 #include "ngi/messages.h"
 #include "ngi/xmlnode.h"
+#include "ngi/xmlwriter.h"
 
 namespace NGI {
 
@@ -116,8 +117,8 @@ BehaviorAni::BehaviorAni(Scene *scene, const XmlNode &node) {
 		if (child.name() != "BHVR_MOVE")
 			continue;
 		BehaviorMove move;
-		move._staticId = static_cast<int16>(ids.find(child.attrStr("static", "")));
-		move._movementId = static_cast<int16>(ids.find(child.attrStr("id", "")));
+		move._staticId = ids.find(child.attrStr("static", ""));
+		move._movementId = ids.find(child.attrStr("id", ""));
 		move._queueId = ids.find(child.attrStr("queue", ""));
 		move._delay = child.attrInt("delay", 0);
 		move._percent = child.attrInt("percent", 0);
@@ -222,8 +223,8 @@ void BehaviorAni::setXmlData(const XmlNode &node) {
 			continue;
 		}
 		BehaviorMove &move = _items[0]._moves[i];
-		move._staticId = static_cast<int16>(ids.find(child.attrStr("static", "")));
-		move._movementId = static_cast<int16>(ids.find(child.attrStr("id", "")));
+		move._staticId = ids.find(child.attrStr("static", ""));
+		move._movementId = ids.find(child.attrStr("id", ""));
 		move._queueId = ids.find(child.attrStr("queue", ""));
 		move._delay = child.attrInt("delay", 0);
 		move._percent = child.attrInt("percent", 0);
@@ -398,8 +399,7 @@ bool BehaviorAni::tryStartMove(uint item, const BehaviorMove &move, Scene *scene
 	AniObject *ani = _items[item]._ani;
 	if (!move.isEnabled() || move._timer < (uint32)move._delay)
 		return false;
-	const int curStatics = ani->currStatics() ? ani->currStatics()->_staticsId : 0;
-	if (curStatics != move._staticId || move._mirror != ((ani->_flags & 8) != 0))
+	if (ani->getStaticsId() != move._staticId || move._mirror != ((ani->_flags & 8) != 0))
 		return false;
 	if (!move._percent || g_ngi->_rnd.getRandomNumber(99) > move._percent)
 		return false;
@@ -603,6 +603,52 @@ void BehaviorController::setXmlData(const XmlNode &node) {
 	}
 	for (BehaviorAni &beh : _behaviors)
 		beh.updateAll(_scene);
+}
+
+// CBehaviorAni::GetXmlData (F38CC)
+void BehaviorAni::getXmlData(Common::String &text) const {
+	const ObjectIdList &ids = g_ngi->_gameProject->_objectIds;
+	xmlSerializeString(text, "id", ids.findName(getAniId()));
+	xmlSerializeU32(text, "flags", _flags);
+	xmlStartChildren(text);
+	if (_items.empty())
+		return;
+	for (const BehaviorMove &move : _items[0]._moves) {
+		xmlOpenNodeWithAttr(text, "BHVR_MOVE");
+		xmlSerializeString(text, "static", ids.findName(move._staticId));
+		xmlSerializeString(text, "id", ids.findName(move._movementId));
+		xmlSerializeString(text, "queue", ids.findName(move._queueId));
+		xmlSerializeInt(text, "delay", move._delay);
+		xmlSerializeInt(text, "percent", move._percent);
+		xmlSerializeInt(text, "enable", move.isEnabled() ? 1 : 0);
+		xmlSerializeInt(text, "mirror", move._mirror ? 1 : 0);
+		xmlCloseNodeWithAttr(text);
+	}
+}
+
+// CBehaviorSound::GetXmlData (F3CFC)
+void BehaviorSound::getXmlData(Common::String &text) const {
+	xmlSerializeString(text, "id", g_ngi->_gameProject->_objectIds.findName(_soundId));
+	xmlSerializeInt(text, "enable", _enabled ? 1 : 0);
+}
+
+// CBehaviorController::GetXmlData (F3D74)
+void BehaviorController::getXmlData(Common::String &text) const {
+	for (const BehaviorAni &beh : _behaviors) {
+		xmlOpenNodeWithAttr(text, "BHVR_ANI");
+		beh.getXmlData(text);
+		xmlCloseNode(text, "BHVR_ANI");
+	}
+	for (const BehaviorSound &sound : _sounds) {
+		xmlOpenNodeWithAttr(text, "BHVR_SOUND");
+		sound.getXmlData(text);
+		xmlCloseNodeWithAttr(text);
+	}
+	for (const BehaviorSound &music : _music) {
+		xmlOpenNodeWithAttr(text, "BHVR_MUSIC");
+		music.getXmlData(text);
+		xmlCloseNodeWithAttr(text);
+	}
 }
 
 // CBehaviorController::OnSetQueue (F3774): a new queue stops what its behavior started

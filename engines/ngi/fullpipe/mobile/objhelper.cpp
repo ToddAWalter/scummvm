@@ -31,12 +31,15 @@
 #include "ngi/messages.h"
 #include "ngi/motion.h"
 #include "ngi/objects.h"
+#include "ngi/pathmanager.h"
 #include "ngi/scene.h"
 #include "ngi/sceneobjects.h"
 #include "ngi/statics.h"
+#include "ngi/xmlwriter.h"
 #include "ngi/fullpipe/constants.h"
 #include "ngi/fullpipe/mobile/controllerhelpers.h"
 #include "ngi/fullpipe/mobile/fpcontroller.h"
+#include "ngi/fullpipe/mobile/help.h"
 #include "ngi/fullpipe/mobile/objhelper.h"
 
 namespace NGI {
@@ -197,7 +200,7 @@ void ObjHelperManager::init(const char *path) {
 		warning("Could not read %s", path);
 		return;
 	}
-	const XmlNode &root = document->first();
+	const XmlNode &root = *document->first();
 	_action = root.attrInt("action", 0);
 	_zone = root.attrInt("zone", 0);
 	_leftBorder = root.attrInt("leftBorder", 0);
@@ -233,14 +236,16 @@ void ObjHelperManager::init(const char *path) {
 }
 
 // CObjHelperManager::GetSavePath (160F48): the path of the saves (CPathManager) and "objhelper.sav"
-Common::String ObjHelperManager::getSavePath() const {
-	warnOnce("CObjHelperManager::GetSavePath: CPathManager is not ported, only the file name is given");
-	return "objhelper.sav";
+Common::String ObjHelperManager::getSavePath(bool temp) {
+	return PathManager::savePath(temp) + "/objhelper.sav";
 }
 
 // CObjHelperManager::GetXmlData (1609F0): OBJHELPER with objHelperCount (CXmlSerializer)
-void ObjHelperManager::getXmlData() {
-	warnOnce("CObjHelperManager::GetXmlData: the XML serializer of CGObject::SaveXml is not ported, objhelper.sav is not written");
+void ObjHelperManager::getXmlData(Common::String &text) {
+	xmlCreateHeader(text);
+	xmlOpenNodeWithAttr(text, "OBJHELPER");
+	xmlSerializeU32(text, "objHelperCount", _count);
+	xmlCloseNodeWithAttr(text);
 }
 
 // CObjHelperManager::SetXmlData (160E20)
@@ -270,13 +275,13 @@ bool ObjHelperManager::isHitObjHelper(Scene *scene, float x, float y) const {
 	if (!(_helperAni->_flags & 4))
 		return false;
 	// CVisibleObject::GetX / GetY (vtable 96, 100): top left of the texture
-	const Common::Point position = _helperAni->getPosition();
-	const Common::Point size = _helperAni->getSize();
-	const float centerX = static_cast<float>(position.x) + static_cast<float>(size.x) * 0.5f;
-	const float bottom = static_cast<float>(position.y) + static_cast<float>(size.y);
-	const float centerY = bottom - static_cast<float>(size.x) * 0.5f;
+	const Vector2 position = _helperAni->getPositionF();
+	const Vector2 size = _helperAni->getSizeF();
+	const float centerX = position.x + size.x * 0.5f;
+	const float bottom = position.y + size.y;
+	const float centerY = bottom - size.x * 0.5f;
 	const float distance = sqrtf((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY));
-	return distance < static_cast<float>(size.x) * 0.5f;
+	return distance < size.x * 0.5f;
 }
 
 // CObjHelperManager::ShowObjHelperCount (160CD8): no caller in the Android build
@@ -293,7 +298,7 @@ void ObjHelperManager::updateObjHelperCount() {
 void ObjHelperManager::showObjHelperActionMessage() {
 	hidePipeAction();
 	hidePipeZone();
-	warnOnce("CHelp::Show (CObjHelperManager::ShowObjHelperActionMessage): CHelp is not ported");
+	g_ngi->_help->show();
 }
 
 // CObjHelperManager::ShowObjHelperZoneMessage (160E94): no caller in the Android build
@@ -304,8 +309,7 @@ void ObjHelperManager::showObjHelperZoneMessage(Scene *scene) {
 		_count = count - zone;
 		hidePipeZone();
 		hidePipeAction();
-		if (g_ngi->_objHelperHint)
-			g_ngi->_objHelperHint->showObjHelperHint(scene);
+		g_ngi->_objHelperHint->showObjHelperHint(scene);
 	}
 }
 
@@ -358,7 +362,7 @@ void ObjHelperManager::showObjHelper(Scene *scene) {
 		addAniCopy(scene, _helperAni);
 		const int type = _helperType;
 		if (type == 0) {
-			_helperAni->setPosition(Common::Point(static_cast<int>(helper.getX()), static_cast<int>(helper.getY())));
+			_helperAni->setPositionF(helper.getX(), helper.getY());
 			scene->runQueueWithAni(side == 0 ? QU_OBJHELPER_STARTBEARDED_UPDOWN : QU_OBJHELPER_STARTBEARDED_UPDOWN_MIRROR, _helperAni, 3);
 			_helperAni->_flags |= 4;
 			return;
@@ -389,7 +393,7 @@ void ObjHelperManager::showObjHelper(Scene *scene) {
 			side = newSide;
 		const float x3 = helper.getX();
 		helper.getOffset(offsetX, offsetY);
-		_helperAni->setPosition(Common::Point(static_cast<int>(x3), static_cast<int>(offsetY)));
+		_helperAni->setPositionF(x3, offsetY);
 		scene->runQueueWithAni(QU_OBJHELPER_STARTBEARDED + side, _helperAni, 3);
 		_helperAni->_flags |= 4;
 	}
@@ -455,7 +459,7 @@ void ObjHelperHint::init(const char *path) {
 		warning("Could not read %s", path);
 		return;
 	}
-	const XmlNode &root = document->first();
+	const XmlNode &root = *document->first();
 	for (uint i = 0; i < root.childCount(); i++) {
 		const Common::String name = root[i].name();
 		if (name == "OBJ") {
@@ -473,7 +477,7 @@ bool ObjHelperHint::checkHintable(Interact *interaction) {
 	for (const Item &item : _items) {
 		if (interaction->_objectId == item.objectId) {
 			const int kind = commandKind(item.command);
-			if (interaction->_messageQueue && kind != -1 && interaction->_messageQueue->getCommandNumByType(kind) != -1)
+			if (interaction->_messageQueue && interaction->_messageQueue->isCommand(kind, false))
 				return true;
 		}
 	}

@@ -41,14 +41,14 @@ class Scene;
 /** CTrembleItem: the shaking effect of one object (an ANI_TREMBLE_EFFECT copy over it) */
 class TrembleItem {
 public:
-	TrembleItem(Scene &scene, GameObject *object, AniObject *effect, Vector2 offset);
+	TrembleItem(GameObject *object, AniObject *effect, Vector2 offset);
 	~TrembleItem();
 
-	/** the scene owns the effect (Scene::addAni): forget it when the scene may be gone */
+	/** the scene lists the effect (Scene::addAni): forget it when the scenes may be gone */
 	void detach() { _effect = nullptr; }
 	void setDelay(int delay) { _delay = delay; }
-	/** the effect runs from the delay 0 on and the item is visible until 4000 ms */
-	bool isVisible() const { return _delay >= 0 && _delay <= 3999; }
+	/** CTrembleItem::IsVisible (1A1A0C): until 4000 ms, a signed test */
+	bool isVisible() const { return _delay <= 3999; }
 	void update(uint32 elapsed, int itemCount);
 	void preRender();
 	void postRender() {}
@@ -56,7 +56,6 @@ public:
 	GameObject *_object;
 
 private:
-	Scene &_scene;
 	AniObject *_effect;
 	int _delay = 4000;
 	float _offsetX;

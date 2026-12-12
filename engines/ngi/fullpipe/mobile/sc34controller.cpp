@@ -20,6 +20,9 @@
  */
 
 #include "ngi/ngi.h"
+#include "ngi/xmlwriter.h"
+#include "ngi/xmlnode.h"
+#include "ngi/pathmanager.h"
 #include "ngi/objects.h"
 #include "ngi/anihandler.h"
 #include "ngi/behavior.h"
@@ -41,6 +44,7 @@
 #include "ngi/fullpipe/objectnames.h"
 #include "ngi/fullpipe/mobile/sc34controller.h"
 #include "ngi/fullpipe/mobile/taskmanager.h"
+#include "ngi/fullpipe/mobile/statemanager.h"
 
 namespace NGI {
 
@@ -103,15 +107,15 @@ void Sc34Controller::startFly() {
 void Sc34Controller::checkBoard() {
 	if (isState(sO_Grandma, sO_AtPipeWithStool)) {
 		if (isState(sO_Hatch_34, sO_Closed))
-			g_ngi->setState(sO_Board_34, g_ngi->getStateValue(sO_Board_34, sO_ClosedWithBoot));
+			g_ngi->setState(sO_Board_34, sO_ClosedWithBoot);
 		else
-			g_ngi->setState(sO_Board_34, g_ngi->getStateValue(sO_Board_34, sO_OpenedWithBoot));
+			g_ngi->setState(sO_Board_34, sO_OpenedWithBoot);
 	} else if (!isState(sO_Grandma, sO_OnStool)) {
-		g_ngi->setState(sO_Board_34, g_ngi->getStateValue(sO_Board_34, sO_Passive));
+		g_ngi->setState(sO_Board_34, sO_Passive);
 	} else if (isState(sO_Hatch_34, sO_Closed)) {
-		g_ngi->setState(sO_Board_34, g_ngi->getStateValue(sO_Board_34, sO_IsClosed));
+		g_ngi->setState(sO_Board_34, sO_IsClosed);
 	} else {
-		g_ngi->setState(sO_Board_34, g_ngi->getStateValue(sO_Board_34, sO_IsOpened));
+		g_ngi->setState(sO_Board_34, sO_IsOpened);
 	}
 }
 
@@ -287,14 +291,14 @@ void Sc34Controller::onShow() {
 		board->_flags |= 4;
 	}
 	if (isState(sO_Grandma, sO_Walking))
-		g_ngi->setState(sO_Grandma, g_ngi->getStateValue(sO_Grandma, sO_OnStool));
+		g_ngi->setState(sO_Grandma, sO_OnStool);
 	if (isState(sO_Grandma, sO_AtPipeWithStool) && board)
 		board->moveToStaticChain(ST_BRD34_RIGHT);
 	checkBoard();
 	_onBoard = false;
 	_onCactus = false;
 	_flyTimer = scaledRandom(41500) + 41500;
-	_flyPack->init(g_ngi->getGameLoaderGameVar()->getSubVarByName("SC_34"));
+	_flyPack->init(g_ngi->_stateManager->getRootData("SC_34"));
 	g_ngi->lift().enableButton(sO_Level7, projectId("ST_LBN_7N"));
 	g_ngi->lift().initLift(_scene, hero(), QU_SC34_ENTERLIFT, QU_SC34_EXITLIFT);
 	_scene->_behaviorController->getAniQueue(_cactus->getKey(), QU_CTS34_FALLEFT)->setEnabled(false);
@@ -455,6 +459,24 @@ void Sc34Controller::onMessage(const Common::String &message, const Common::Stri
 void Sc34Controller::updateScroll() {
 	if (_follow)
 		FPController::updateScroll();
+}
+
+// CSc34Controller::GetSavePath (1925E0)
+Common::String Sc34Controller::getSavePath(bool temp) {
+	const Common::String scene = g_ngi->_gameProject->_objectIds.findName(static_cast<uint16>(_scene->_sceneId));
+	return PathManager::savePath(temp) + "/" + scene + "_controller.sav";
+}
+
+// CSc34Controller::GetXmlData (192720)
+void Sc34Controller::getXmlData(Common::String &text) {
+	xmlOpenNodeWithAttr(text, "SC34_CONTROLLER");
+	xmlSerializeInt(text, "climbed", _climbed ? 1 : 0);
+	xmlCloseNodeWithAttr(text);
+}
+
+// CSc34Controller::SetXmlData (192578)
+void Sc34Controller::setXmlData(const XmlNode &node) {
+	_climbed = node.attrBool("climbed", false);
 }
 
 } // End of namespace NGI

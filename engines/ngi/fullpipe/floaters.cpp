@@ -29,6 +29,7 @@
 #include "ngi/fullpipe/constants.h"
 #include "ngi/fullpipe/objectnames.h"
 #include "ngi/fullpipe/mobile/catalog.h"
+#include "ngi/xmlnode.h"
 
 namespace NGI {
 
@@ -80,14 +81,47 @@ void FlyPack::init(GameVar *var) {
 	}
 }
 
+// CFlyPack::Init (1508A8): FLIES of the scene in data.xml
+void FlyPack::init(const XmlNode &scene) {
+	_idleRegion.reset();
+	_idlePoints.clear();
+	_flies.clear();
+
+	if (!scene.checkChild("FLIES"))
+		return;
+	const XmlNode &flies = scene.child("FLIES");
+
+	if (flies.checkChild("FlyIdleRegion")) {
+		const XmlNode &region = flies.child("FlyIdleRegion");
+		_idleRegion.reset(new ReactPolygonal());
+		for (uint i = 0; i < region.childCount(); i++) {
+			if (region[i].name() == "POINT")
+				_idleRegion->_points.push_back(Vector2{ region[i].attrFloat("x", 0.0f), region[i].attrFloat("y", 0.0f) });
+		}
+		_idleRegion->create();
+	}
+
+	if (flies.checkChild("FlyPoints")) {
+		const XmlNode &path = flies.child("FlyPoints");
+		for (uint i = 0; i < path.childCount(); i++) {
+			if (path[i].name() != "POINT")
+				continue;
+			FloaterArray1 point;
+			point.val1 = static_cast<int>(path[i].attrFloat("x", 0.0f));
+			point.targetX = static_cast<int>(path[i].attrFloat("y", 0.0f));
+			_idlePoints.push_back(point);
+		}
+	}
+}
+
 void FlyPack::addFly(Scene *sc, int x, int y, int priority, int flags) {
 	const bool android = g_ngi->_gameVersion >= 201509; // millisecond timers, see CFlyPack::OnUpdate
-	AniObject *ani = new AniObject(g_ngi->findScene(SC_COMMON)->findAniObjectById(ANI_FLY, -1));
+	AniObject *ani = new AniObject(g_ngi->findScene(SC_COMMON)->findAniObjectByCopy(ANI_FLY));
 	if (android)
 		ani->_copyId = ++_flyCounter;
 
 	if (android) {
-		ani->setStatic(ST_FLY_FLY);
+		ani->setStatic(ST_FLY_FLY, false);
 		ani->setCenterF((float)x, (float)y);
 	} else {
 		ani->setCurStatics(ani->getStatic(ST_FLY_FLY));
@@ -168,7 +202,13 @@ void FlyPack::onUpdate(uint32 elapsed) {
 
 				a2.x += newX;
 				a2.y += newY;
-				a2.ani->setPos(newX + a2.ani->pivotX(), newY + a2.ani->pivotY());
+				if (android) {
+					// CVisibleObject::GetCenter, SetCenter
+					const Vector2 center = a2.ani->getCenterF();
+					a2.ani->setCenterF(center.x + (float)newX, center.y + (float)newY);
+				} else {
+					a2.ani->setPos(newX + a2.ani->pivotX(), newY + a2.ani->pivotY());
+				}
 
 				if (a2.x == a2.targetX && a2.y == a2.targetY) {
 					a2.speed = 0.0;

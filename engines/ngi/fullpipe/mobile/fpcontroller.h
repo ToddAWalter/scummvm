@@ -39,6 +39,13 @@ public:
 	// ISceneController overrides of CFPController
 	/** CFPController::OnShow (camera part), EnableArcadeButton */
 	void onShow() override;
+	/** CFPController::OnHide (14A488) */
+	void onHide() override;
+	/** CFPController::Suspend (14D430), Resume (14A130) */
+	void suspend() override;
+	void resume() override;
+	/** CFPController::OnStartQueue (14A2D8): the snapshot of the managers */
+	void onStartQueue(uint32 queueId, uint32 sceneId) override;
 	/** CFPController::OnUpdate: UpdateScroll, TestScroll every 10 ms, TestSwipe */
 	void onUpdate(uint32 elapsed) override;
 	/** CFPController::OnMessage: lift messages, MSG_SET_SAVING, MSG_RESETDEST only */
@@ -180,7 +187,7 @@ protected:
 	/** +20: walk queue, +24: interaction queue; the hero holds one (_gameVersion >= 201509) */
 	MessageQueue *_walkQueue = nullptr;
 	MessageQueue *_interactionQueue = nullptr;
-	int _interactObjectId = 0; // +88: the object of the interaction under the cursor
+	GameObject *_interactObject = nullptr; // +88: the object of the interaction under the cursor
 	Common::HashMap<uint, int> _cursorTypes; // +96: object id -> cursor type of the CURSORS of the scene
 	bool _hasLeftBorder = false; // +120: swipe target points of the borders (key -1 left, 1 right)
 	bool _hasRightBorder = false;

@@ -618,8 +618,10 @@ bool NGIEngine::doSetScene(const Entrance &entrance) {
 			_currSoundList1[_currSoundListCount++] = common->_soundList.get();
 
 		if (usesXMLProject()) {
-			// CGame::DoSetScene: every scene of the stack is hidden (CScene::OnHide), bottom first
+			// CGame::DoSetScene: the inventory and every scene of the stack are hidden, bottom first
 			scene->resetCurrLoadingObj();
+			if (_gameVersion >= 201509 && _inventory)
+				_inventory->onHide();
 			for (uint i = 0; i < _sceneStack.size(); i++)
 				_sceneStack[i]->onHide();
 			if (_preloadManager) {
@@ -640,8 +642,15 @@ bool NGIEngine::doSetScene(const Entrance &entrance) {
 		_sceneStack.clear();
 		_sceneStack.push_back(scene);
 		dialogController().onSetScene(scene->_sceneId);
+		// the pending scene ends here (+92), what OnShow sets stays for the next pass
+		if (_gameVersion >= 201509 && _gameLoader->_preloadSceneId == scene->_sceneId)
+			_gameLoader->_preloadSceneId = _gameLoader->_preloadEntranceId = 0;
 		scene->setupRoamingObjects();
+		if (_gameVersion >= 201509)
+			_render.setSrcRect(scene->_dims.x, scene->_dims.y, scene->_align, scene->_drawOffset);
 		scene->_currentEntranceId = entrance._id;
+		if (_gameVersion >= 201509)
+			addSceneInLoadList(scene);
 		ISceneController &controller = ensureSceneController(*scene);
 		if (_gameVersion >= 201509) {
 			scene->onShow();
@@ -656,7 +665,7 @@ bool NGIEngine::doSetScene(const Entrance &entrance) {
 			scene->_motionController->activate();
 		}
 		if (isAndroidFullPipe())
-			sceneController_initInventory();
+			_inventoryScene = _inventory;
 		_floaters->deleteAllFlies();
 		// the OnShow of every controller but the intro's ends with CTaskManager::VisitScene
 		if (_taskManager && scene->_sceneId != SC_INTRO1 && scene->_sceneId != SC_INTRO2)

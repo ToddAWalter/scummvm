@@ -23,6 +23,7 @@
 #define NGI_STATICS_H
 
 #include "ngi/gfx.h"
+#include "ngi/gobject.h"
 
 namespace NGI {
 
@@ -128,7 +129,7 @@ class Phase : public StaticPhase {
 	int getDynFlags() { return _flags; }
 };
 
-class Statics : public Phase {
+class Statics : public Phase, public GObject {
  public:
  	int16 _staticsId;
 	Common::String _staticsName;
@@ -136,7 +137,6 @@ class Statics : public Phase {
 	/** the CGameObject part of CStatics: +20, +84 (the animation), +4, +8, +36 */
 	Scene *_scene = nullptr;
 	int _aniId = 0;
-	bool _serializable = true;
 	int _objectFlags = 0;
 	bool _locale = false;
 
@@ -365,7 +365,6 @@ public:
 	/** setPos with the fraction kept from 201509 */
 	void setPosF(float x, float y);
 	void setOldAniPos(float x, float y, float z);
-	void setPosition(Common::Point pos) override;
 	void setPositionF(float x, float y) override;
 	Statics *getStatic(int id);
 	/** the maps of the original: the statics of +164, the movement of +168 while the kind is 1 */
@@ -380,6 +379,7 @@ public:
 	int getMovementIdById(int itemId) const;
 	Movement *getMovementByName(const Common::String &name);
 	Vector2 getFullSize() const;
+	Vector2 getFullSizeF() const override { return getFullSize(); }
 
 	Common::Point getSomeXY() const;
 

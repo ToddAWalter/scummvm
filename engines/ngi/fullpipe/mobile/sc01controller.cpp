@@ -74,7 +74,7 @@ void Sc01Controller::onUTrubaClick() {
 		return;
 	if (!canInterruptManQueue())
 		return;
-	if (_interactObjectId == 0 || _interactObjectId != PIC_SC1_LADDER) {
+	if (!_interactObject || _interactObject->getKey() != PIC_SC1_LADDER) {
 		if (Interact *interact = getGameLoaderInteractionController()->findInteraction(_scene, PIC_SC1_LADDER, -1))
 			interact->run(_scene);
 	}
@@ -105,7 +105,7 @@ void Sc01Controller::onShow() {
 		_osk2 = _scene->findPictureObjectById(PIC_SC1_OSK2, 0);
 		_osk2->_flags &= ~4;
 		if (PictureObject *heap = _scene->findPictureObjectById(PIC_SC1_KUCHKA, 0)) {
-			if (g_ngi->getStateId(sO_EggCracker) == g_ngi->getStateValue(sO_EggCracker, sO_DidNotCrackEgg))
+			if (g_ngi->getState(sO_EggCracker) == sO_DidNotCrackEgg)
 				heap->_flags &= ~4;
 			else
 				heap->_flags |= 4;
@@ -144,13 +144,13 @@ void Sc01Controller::onGuiEvent(const Common::String &id, const Common::String &
 
 // CSc01Controller::IsInventoryEnabled: after the entrance queue; while it runs only the skip button
 bool Sc01Controller::isInventoryEnabled() {
-	GuiElement *skip = g_ngi->_inventory->_guiManager ? g_ngi->_inventory->_guiManager->getElement("BTN_SKIP") : nullptr;
+	GuiElement *skip = g_ngi->_inventory->_guiManager->getElement("BTN_SKIP");
 	CursorController *cursor = g_ngi->_inputController;
 	return !isEntranceQueueRunning() || (skip && skip->hit(cursor->_hotSceneX, cursor->_hotSceneY, 0.0f, 0.0f));
 }
 
 bool Sc01Controller::isEntranceQueueRunning() const {
-	return _scene->isQueueRunning(QU_SC1_ENTER);
+	return _scene->findMessageQueue(QU_SC1_ENTER)->_curIndex != -1;
 }
 
 // CSc01Controller::CheckTutorial (1625D8): FIRST, MOVE_MAN, SEE_TASK, USE_TRANSITION in turn

@@ -228,7 +228,8 @@ class GameObject : public GObject {
 	int16 _copyId;
 	int _objectFlags;
 	int16 _flags;
-	int16 _id;
+	/** CGameObject +12: CIDList ids go up to 65535; the Windows archives keep their sign */
+	int _id;
 	Common::String _title;
 	float _x;
 	float _y;
@@ -298,11 +299,18 @@ class GameObject : public GObject {
 	Common::String getName() { return _title; }
 	/** The Android drawing parameters of this object. */
 	RenderParams getRenderParams(bool mirror = false) const;
-	/** the texture's top left, +40/+44 of CVisibleObject (_x, _y are a pivot) */
-	Common::Point getPosition() const;
+	void setWindow(float left, float top, float right, float bottom) {
+		_windowLeft = left;
+		_windowTop = top;
+		_windowRight = right;
+		_windowBottom = bottom;
+	}
+	Vector2 getWindowStart() const { return Vector2{ _windowLeft, _windowTop }; }
+	Vector2 getWindowEnd() const { return Vector2{ _windowRight, _windowBottom }; }
+	/** CVisibleObject::GetX / GetY (+40, +44): the top left of the texture */
+	Vector2 getPositionF() const;
 	virtual void setTopLeft(Common::Point topLeft);
 	/** CVisibleObject::SetPos (11F648): the virtual SetPos (slot 20), the z stays */
-	virtual void setPosition(Common::Point pos);
 	virtual void setPositionF(float x, float y);
 	/** CVisibleObject::MoveTo (127BC0) owns the info, Update (127AFE) runs it, StopMoveTo (126D0E) */
 	void moveTo(MoveToInfo *info);
@@ -312,8 +320,9 @@ class GameObject : public GObject {
 	virtual void onShow() {}
 	/** CVisibleObject::OnHide (126B1A): the running MOVETO commands go */
 	virtual void onHide();
-	/** CVisibleObject::GetSize: the size of the drawn part of the texture, scale not applied */
-	Common::Point getSize() const;
+	/** CVisibleObject::GetFullSize (1263B8, slot 21): the scaled size of the texture, here none */
+	virtual Vector2 getFullSizeF() const;
+	/** CVisibleObject::GetSize (126E3C): the drawn part of the texture, scale not applied */
 	Vector2 getSizeF() const;
 	/** CVisibleObject::GetCenter / SetCenter: the center of the texture window */
 	Common::Point getCenter() const;
@@ -326,8 +335,10 @@ class GameObject : public GObject {
 	/** CVisibleObject::IsOnScreenEntirely (127682) / IsOnScreen (12755E) */
 	bool isOnScreenEntirely(const Scene *scene) const;
 	bool isOnScreen(const Scene *scene) const;
-	/** the quad of the texture as drawn (CVisibleObject::GetRect without the rotation) */
+	/** the quad of the texture as drawn, in whole numbers and without the rotation */
 	Common::Rect getBounds() const;
+	/** CVisibleObject::GetRect (127458): the box of the rotated quad, floats */
+	Vector4 getRect() const;
 	/** CVisibleObject::Hit (1277B6) of an object without a hit region */
 	bool hitTextureRect(float x, float y) const;
 	/** CVisibleObject::Hit (1277B6): the hit region, else the rectangle of the texture */
@@ -351,7 +362,8 @@ public:
 
 	/** CPictureObject::Init (11A0E4) */
 	void init(const XmlNode &node) override;
-	/** CVisibleObject::SetXmlData (126B48) */
+	/** CVisibleObject::GetXmlData (126EC0) and SetXmlData (126B48) */
+	void getXmlData(Common::String &text) override { getXmlDataVisible(text); }
 	void setXmlData(const XmlNode &node) override { setXmlDataVisible(node); }
 
 	virtual bool load(MfcArchive &file, bool bigPicture);
@@ -365,16 +377,15 @@ public:
 
 	Dims getFullSize() const { return _picture->getDimensions(); }
 	/** CPictureObject::GetFullSize (119BF0): scaled, zero without a texture */
-	Vector2 getFullSizeF() const;
+	Vector2 getFullSizeF() const override;
 	void render(Common::Point scroll = Common::Point());
 	/** CVisibleObject::RenderAtPos (1270B8): unscaled is the scale 1, not the scale of the object */
 	void renderAtPos(int x, int y, bool unscaled = false);
+	void renderScrolled(float scrollX, float scrollY);
 
 	bool setPicAniInfo(const PicAniInfo &picAniInfo);
-	Common::Rect _hitRegion; // XML region in picture coordinates.
 	bool isPointInside(int x, int y);
 	bool hit(int x, int y);
-	bool visibleHit(float x, float y) override;
 	void setOXY2();
 
 	Texture *_picture;
@@ -393,16 +404,15 @@ public:
 	explicit GridObject(Scene *scene);
 	/** CGridObject::Init (FF798) */
 	void init(const XmlNode &node) override;
+	bool visibleHit(float x, float y) override;
 };
 
-class Background : public GObject {
+class Background : public GameObject {
 public:
 	/** list items are owned */
 	Common::Array<PictureObject *> _pictureObjects;
 
 	Common::String _bgname;
-	float _x;
-	float _y;
 	int16 _messageQueueId;
 	Palette _palette;
 	/** list items are owned */
@@ -411,7 +421,8 @@ public:
 	uint _bigPictureYDim;
 
 public:
-	Background();
+	/** CScene is its own CGameObject +20 scene (CScene::CScene 12137C) */
+	explicit Background(Scene *scene);
 	~Background() override;
 
 	bool load(MfcArchive &file) override;

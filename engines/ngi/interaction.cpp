@@ -29,7 +29,9 @@
 #include "ngi/gameloader.h"
 #include "ngi/statics.h"
 #include "ngi/motion.h"
+#include "ngi/pathmanager.h"
 #include "ngi/xmlnode.h"
+#include "ngi/xmlwriter.h"
 
 namespace NGI {
 
@@ -166,15 +168,11 @@ bool InteractionController::compareInteractions(const Interact *i1, const Intera
 	return true;
 }
 
+// CInteractionController::OnStartQueue (105C18)
 void InteractionController::onStartQueue() {
-	if (!_queueRunning) {
-		static bool reported = false;
-		if (!reported) {
-			reported = true;
-			warning("STUB/untested: CGObject::SaveXml of the interaction controller (CInteractionController::OnStartQueue)");
-		}
-	}
-	_queueRunning = true;
+	if (!_snapshotTaken && g_ngi->_gameVersion >= 201509)
+		saveXml(true);
+	_snapshotTaken = true;
 }
 
 void InteractionController::sortInteractions(int sceneId) {
@@ -544,22 +542,22 @@ Interact::Interact(Scene *scene, const XmlNode &node, int cursor) {
 	_sceneId = scene->_sceneId;
 	ObjectIdList &ids = g_ngi->_gameProject->_objectIds;
 	if (*node.attrStr("hero", "")) {
-		_heroId = static_cast<int16>(ids.find(node.attrStr("hero", "")));
+		_heroId = ids.find(node.attrStr("hero", ""));
 		// the scenes exist: CGame::OnShow made them before CGame::LoadInteractions
 		const int heroSceneId = ids.find(node.attrStr("heroScene", ""));
 		Scene *heroScene = heroSceneId ? g_ngi->findScene(heroSceneId) : scene;
 		_hero = heroScene ? heroScene->findAniObjectById(_heroId, 0) : nullptr;
 		_heroOffsetX = static_cast<int>(node.attrFloat("x", 0.0f));
 		_heroOffsetY = static_cast<int>(node.attrFloat("y", 0.0f));
-		_heroStaticId = static_cast<int16>(ids.find(node.attrStr("heroStatic", "")));
+		_heroStaticId = ids.find(node.attrStr("heroStatic", ""));
 		_heroMirror = node.attrBool("heroMirror", false);
 	}
 	_copy = node.attrInt("copy", 0);
-	_objectId = static_cast<int16>(ids.find(node.attrStr("object", "")));
+	_objectId = ids.find(node.attrStr("object", ""));
 	if (_objectId == 0)
 		debugC(1, kDebugXML, "Error during creating interact. Object not found.");
 	if (*node.attrStr("static", ""))
-		_objectStaticId = static_cast<int16>(ids.find(node.attrStr("static", "")));
+		_objectStaticId = ids.find(node.attrStr("static", ""));
 	_cursor = node.attrInt("cursor", cursor);
 	_actionName = node.attrStr("id", "");
 	_messageQueue = scene->addInteractionQueue(node, this);
@@ -579,7 +577,7 @@ Interact::Interact(Scene *scene, const XmlNode &node, int cursor) {
 		if (item == "ANY_OBJECT")
 			_cursorObjectId = -2;
 		else
-			_cursorObjectId = static_cast<int16>(ids.find(item.c_str()));
+			_cursorObjectId = ids.find(item.c_str());
 	}
 	if (node.checkChild("DESCRIPTION"))
 		_description = node.child("DESCRIPTION").attrStr("str", "");
@@ -601,11 +599,11 @@ Interact::~Interact() {
 bool Interact::load(MfcArchive &file) {
 	debugC(5, kDebugLoading, "Interact::load()");
 
-	_objectId = file.readUint16LE();
-	_heroId = file.readUint16LE();
-	_objectStaticId = file.readUint16LE();
-	_heroStaticId = file.readUint16LE();
-	_cursorObjectId = file.readUint16LE();
+	_objectId = file.readSint16LE();
+	_heroId = file.readSint16LE();
+	_objectStaticId = file.readSint16LE();
+	_heroStaticId = file.readSint16LE();
+	_cursorObjectId = file.readSint16LE();
 	_objectState2 = file.readUint32LE();
 	_objectState1 = file.readUint32LE();
 	_heroOffsetX = file.readSint32LE();
@@ -696,15 +694,15 @@ bool Interact::isOverlapping(AniObject *subj, GameObject *obj) {
 	return false;
 }
 
-Entrance::Entrance() : _sceneId(0), _id(0), _queueId(0), _heroId(0), _scene(nullptr), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+Entrance::Entrance() : _sceneId(0), _id(0), _queueId(0), _heroId(0), _scene(nullptr), _flags(0), _title("empty"), _locale(false) {
 }
 
 Entrance::Entrance(int32 sceneId, int32 id, int32 queueId, int32 heroId)
-	: _sceneId(sceneId), _id(id), _queueId(queueId), _heroId(heroId), _scene(nullptr), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+	: _sceneId(sceneId), _id(id), _queueId(queueId), _heroId(heroId), _scene(nullptr), _flags(0), _title("empty"), _locale(false) {
 }
 
 Entrance::Entrance(Scene *scene)
-	: _sceneId(scene->_sceneId), _id(0), _queueId(0), _heroId(0), _scene(scene), _serializable(true), _flags(0), _title("empty"), _locale(false) {
+	: _sceneId(scene->_sceneId), _id(0), _queueId(0), _heroId(0), _scene(scene), _flags(0), _title("empty"), _locale(false) {
 }
 
 // CEntrance::Init (120034)
@@ -937,7 +935,7 @@ Vector2 Interact::getHeroPos() {
 	hero->setCenterF(base.x + _heroOffsetX, base.y + _heroOffsetY);
 	const Vector2 result = hero->getCenterF();
 	debugC(2, kDebugInfo, "INFO t %u GetHeroPos %s: the object %d at %g,%g (statics %d), the hero at %d,%d size %d,%d, offset %d,%d, hero center %g,%g", g_system->getMillis(),
-		_actionName.c_str(), _objectId, base.x, base.y, _objectStaticId, hero->getPosition().x, hero->getPosition().y, hero->getSize().x, hero->getSize().y, _heroOffsetX, _heroOffsetY,
+		_actionName.c_str(), _objectId, base.x, base.y, _objectStaticId, static_cast<int>(hero->getPositionF().x), static_cast<int>(hero->getPositionF().y), static_cast<int>(hero->getSizeF().x), static_cast<int>(hero->getSizeF().y), _heroOffsetX, _heroOffsetY,
 		result.x, result.y);
 	hero->setStatic(heroStatics, heroMirror);
 	hero->setCenterF(heroCenter.x, heroCenter.y);
@@ -1326,6 +1324,81 @@ bool InteractionController::setVes(const Common::String &name, int sceneId, int 
 		return false;
 	interaction->_weight = weight;
 	return true;
+}
+
+// CInteract::GetXmlData (10559C)
+void Interact::getXmlData(Common::String &text) const {
+	xmlSerializeString(text, "id", _actionName);
+	xmlSerializeU32(text, "ves", _weight);
+	xmlSerializeFloat(text, "act", _activity);
+	xmlSerializeFloat(text, "importance", _importance);
+	xmlSerializeU32(text, "activityDelay", _runnableTime);
+	xmlSerializeU32(text, "sc", _sceneId);
+	xmlSerializeU32(text, "obj", _objectId);
+}
+
+// CInteract::SetXmlData (105548)
+void Interact::setXmlData(const XmlNode &node) {
+	_weight = node.attrInt("ves", 0);
+	_activity = node.attrFloat("act", 0.0f);
+	_importance = node.attrFloat("importance", 0.0f);
+	_runnableTime = node.attrInt("activityDelay", 0);
+}
+
+// CInteractionController::GetSavePath (105F94)
+Common::String InteractionController::getSavePath(bool temp) {
+	return PathManager::savePath(temp) + "/" + "interactions.sav";
+}
+
+// CInteractionController::GetXmlData (105734)
+void InteractionController::getXmlData(Common::String &text) {
+	xmlOpenNodeWithAttr(text, "InteractionController");
+	xmlStartChildren(text);
+	for (const SceneInteractions &scene : _scenes) {
+		for (const ObjectInteractions &object : scene._objects) {
+			for (const Interact *interact : object._interacts) {
+				if (interact->_actionName != "INT_INCORRECT_ITEM") {
+					xmlOpenNodeWithAttr(text, "INTERACTION");
+					interact->getXmlData(text);
+					xmlCloseNodeWithAttr(text);
+				}
+			}
+		}
+	}
+	xmlCloseNode(text, "InteractionController");
+}
+
+// CInteractionController::SetXmlData (107010); "sc" and "obj" are numbers, FindId gives 0 for them
+void InteractionController::setXmlData(const XmlNode &node) {
+	const ObjectIdList &ids = g_ngi->_gameProject->_objectIds;
+	for (uint i = 0; i < node.childCount(); i++) {
+		const XmlNode &child = node[i];
+		if (child.name() == "INTERACTION") {
+			const Common::String name = child.attrStr("id", "");
+			const uint sceneId = ids.find(child.attrStr("sc", ""));
+			const uint objectKey = ids.find(child.attrStr("obj", ""));
+			Interact *interact = findInteraction(name, sceneId, objectKey);
+			if (interact)
+				interact->setXmlData(child);
+		}
+	}
+}
+
+// CInteractionController::FindInteraction (106F58)
+Interact *InteractionController::findInteraction(const Common::String &name, uint sceneId, uint objectKey) {
+	for (const SceneInteractions &scene : _scenes) {
+		if (sceneId != 0 && static_cast<uint>(scene._sceneId) != sceneId)
+			continue;
+		for (const ObjectInteractions &object : scene._objects) {
+			if (objectKey != 0 && static_cast<uint>(object._key) != objectKey)
+				continue;
+			for (Interact *interact : object._interacts) {
+				if (interact->_actionName == name)
+					return interact;
+			}
+		}
+	}
+	return nullptr;
 }
 
 } // End of namespace NGI

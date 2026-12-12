@@ -37,6 +37,7 @@
 #include "ngi/sound.h"
 #include "ngi/statics.h"
 #include "ngi/input.h"
+#include "ngi/xmlwriter.h"
 
 namespace NGI {
 
@@ -180,7 +181,7 @@ void Inventory2::removeItem2(Scene *sceneObj, int itemId, int x, int y, int prio
 			Scene *sc = g_ngi->findScene(_sceneId);
 
 			if (sc) {
-				AniObject *ani = new AniObject(sc->findAniObjectById(itemId, -1));
+				AniObject *ani = new AniObject(sc->findAniObjectByCopy(itemId));
 
 				sceneObj->addStaticAni(ani, 1);
 
@@ -634,7 +635,6 @@ void InventoryItem::init(const XmlNode &node, const BitmapFont *counterFont, con
 				_consists.insert_at(position, Common::Pair<Common::String, int>(partId, num));
 		}
 		if (childName == "QUEUE") {
-			delete _queue;
 			_queue = new MessageQueue(nullptr, false, 1);
 			_queue->init(node[i]);
 			_queue->checkId(100);
@@ -646,10 +646,8 @@ void InventoryItem::init(const XmlNode &node, const BitmapFont *counterFont, con
 	_cursorOfsY = ofs.y;
 	_picturePlate = itemPicture;
 	if (itemPicture) {
-		const Common::Point plateSize = _picture->getSize();
-		const Common::Point plateFull = itemPicture->getSize();
-		_offsetX = (plateFull.x - plateSize.x) * 0.5f;
-		_offsetY = (plateFull.y - plateSize.y) * 0.5f;
+		_offsetX = (itemPicture->getSizeF().x - _picture->getSizeF().x) * 0.5f;
+		_offsetY = (_picturePlate->getSizeF().y - _picture->getSizeF().y) * 0.5f;
 	}
 	_textFont = textFont;
 	_counterFont = counterFont;
@@ -668,6 +666,13 @@ void InventoryItem::setXmlData(const XmlNode &node) {
 	_counter = node.attrInt("counter", 0);
 	_presentDelay = node.attrInt("presentDelay", 0);
 	_state = 0;
+}
+
+// CInventoryItem::GetXmlData (108130)
+void InventoryItem::getXmlData(Common::String &text) const {
+	xmlSerializeString(text, "id", _id);
+	xmlSerializeU32(text, "counter", _counter);
+	xmlSerializeU32(text, "presentDelay", _presentDelay);
 }
 
 // CInventoryItem::OnUpdate (1085F6)
@@ -967,8 +972,7 @@ namespace {
 
 // CSoundManager::Play: an unknown id does nothing
 void playInventorySound(int id) {
-	if (Sound *sound = g_ngi->findSound(id))
-		sound->play(0, 0);
+	g_ngi->_soundManager.play(id, 0, -1.0f, -1.0f, 0);
 }
 
 } // End of anonymous namespace
@@ -1021,7 +1025,7 @@ InventoryItem *Inventory::getItemByName(const Common::String &id) const {
 // CInventory::Init (10B408)
 void Inventory::init() {
 	initFromDocument(); // CScene::Init
-	const XmlNode &root = _xmlDocument->first();
+	const XmlNode &root = *_xmlDocument->first();
 	_areaX = root.attrFloat("x", 0.0f);
 	_areaY = root.attrFloat("y", 0.0f);
 	Common::StringTokenizer fitTo(root.attrStr("fitTo", ""), " ");
@@ -1052,20 +1056,17 @@ void Inventory::init() {
 	_clearOnHide = root.attrBool("clear_on_hide", false);
 
 	PictureObject *picture = nullptr;
-	const Common::String sceneName = root.attrStr("scene", "");
-	if (!sceneName.empty()) {
-		Scene *scene = g_ngi->findScene(findObjectId(sceneName.c_str()));
-		picture = scene ? scene->findPictureObjectById(findObjectId(root.attrStr("pic_item", "")), 0) : nullptr;
+	const char *sceneName = root.attrStr("scene", nullptr);
+	if (sceneName) {
+		Scene *scene = g_ngi->findScene(findObjectId(sceneName));
+		picture = scene->findPictureObjectById(findObjectId(root.attrStr("pic_item", "")), 0);
 		const XmlNode &assembly = root["ACCEMBLY"];
 		_assemblyShowTime = assembly.attrInt("time_show", 0);
 		_assemblyFlashes = assembly.attrInt("num_flash", 0);
 		const Common::String pics = assembly.attrStr("pics", "");
 		if (!pics.empty()) {
-			Common::StringTokenizer tokenizer(pics, " ");
-			while (!tokenizer.empty()) {
-				const Common::String name = tokenizer.nextToken();
-				_assemblyPictures.push_back(scene ? scene->findPictureObjectById(findObjectId(name.c_str()), 0) : nullptr);
-			}
+			for (const Common::String &name : splitBySpace(pics))
+				_assemblyPictures.push_back(scene->findPictureObjectById(findObjectId(name.c_str()), 0));
 		}
 	}
 
@@ -1204,15 +1205,6 @@ void Inventory::syncGame(Common::Serializer &s) {
 	}
 }
 
-// CGObject::SaveXml(bool) (FE8D8): saves the XML state to GetSavePath (inventory.sav)
-void Inventory::saveXml(bool flag) {
-	static bool reported = false;
-	if (!reported) {
-		reported = true;
-		warning("STUB/untested: CGObject::SaveXml of the inventory (inventory.sav is not written, the state is in the savegames)");
-	}
-}
-
 // CInventory::GetSavePath (1081FC)
 Common::String Inventory::getSavePath(bool temp) {
 	Common::String path;
@@ -1221,6 +1213,24 @@ Common::String Inventory::getSavePath(bool temp) {
 	if (path.empty())
 		path = PathManager::savePath(temp) + "/" + "inventory.sav";
 	return path;
+}
+
+// CInventory::GetXmlData (108304)
+void Inventory::getXmlData(Common::String &text) {
+	xmlOpenNode(text, "INVENTORY");
+	for (uint i = 0; i < _items.size(); i++) {
+		if (_items[i]->_counter != 0) {
+			xmlOpenNodeWithAttr(text, "ITEM");
+			_items[i]->getXmlData(text);
+			xmlCloseNodeWithAttr(text);
+		}
+	}
+	for (uint i = 0; i < _assemblies.size(); i++) {
+		xmlOpenNodeWithAttr(text, "ASSEMBLY_ITEM");
+		_assemblies[i]->getXmlData(text);
+		xmlCloseNodeWithAttr(text);
+	}
+	xmlCloseNode(text, "INVENTORY");
 }
 
 // CInventory::Update (10BCE8)

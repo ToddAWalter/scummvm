@@ -29,13 +29,16 @@
 #include "ngi/objects.h"
 #include "ngi/anihandler.h"
 #include "ngi/fullpipe/mobile/achievements.h"
+#include "ngi/fullpipe/mobile/arcadeinterface.h"
 #include "ngi/fullpipe/mobile/catalog.h"
+#include "ngi/fullpipe/mobile/settings.h"
 #include "ngi/behavior.h"
 #include "ngi/input.h"
 #include "ngi/gfx.h"
 #include "ngi/statics.h"
 #include "ngi/fullpipe/mobile/chaptermanager.h"
 #include "ngi/fullpipe/mobile/hypertext.h"
+#include "ngi/fullpipe/mobile/inventorycontroller.h"
 #include "ngi/guimanager.h"
 #include "ngi/fullpipe/constants.h"
 #include "ngi/fullpipe/mobile/notebook.h"
@@ -55,7 +58,7 @@ enum {
 	kSndHintShown = 23540,  // 0x5BF4
 	kSndBlocked = 23264,    // 0x5AE0, a blocked hint was touched
 	kSndBookmark = 28080,   // 0x6DB0
-	kHintX = 479,
+	kHintX = 477,
 	kHintY = 182,
 	kHintStep = 110,
 	kHintWidth = 230,
@@ -94,19 +97,29 @@ int roundHalfAway(float value) {
 
 } // End of anonymous namespace
 
-Foil::Foil(int x, int y, int width, int height) : _x(x), _y(y) {
-	_columns = roundHalfAway(width / (float)kPiece);
-	_rows = roundHalfAway(height / (float)kPiece);
-	for (int i = 0; i < _columns * _rows; i++) {
+// CFoil::CFoil (1512A8)
+Foil::Foil(float x, float y, float width, float height) : _x(x), _y(y) {
+	_columns = static_cast<float>(roundHalfAway(width / 18.0f));
+	_rows = static_cast<float>(roundHalfAway(height / 18.0f));
+	Scene *scene = g_ngi->findScene(SC_NOTEBOOK);
+	_piece = scene ? scene->findPictureObjectById(kPicFoil, 0) : nullptr;
+	const Vector2 size = _piece ? _piece->getSizeF() : Vector2();
+	_halfWidth = size.x * 0.5f;
+	_halfHeight = size.y * 0.5f;
+	_back = scene ? scene->findPictureObjectById(kPicFoilBack, 0) : nullptr;
+	for (int i = 0; static_cast<float>(i) < _columns * _rows; i++) {
 		_covered.push_back(true);
-		_angles.push_back(g_ngi->_rnd.getRandomNumber(180)); // CFoil: a random angle up to pi
+		_angles.push_back(static_cast<float>((static_cast<float>(g_ngi->_rnd.getRandomNumber(0x7FFFFFFF)) * 4.656613e-10f) * M_PI));
 	}
-	// the piece picture is centered on its cell
-	_area = Common::Rect(x - kPiece / 2, y - kPiece / 2, x + _columns * kPiece + 1, y + _rows * kPiece + 1);
+	_left = x - _halfWidth;
+	_top = y - _halfHeight;
+	_right = x + _columns * 18.0f;
+	_bottom = y + _rows * 18.0f;
 }
 
-bool Foil::hit(Common::Point pos) const {
-	return pos.x >= _area.left && pos.x < _area.right && pos.y >= _area.top && pos.y < _area.bottom;
+// CFoil::Hit (150B8A)
+bool Foil::hit(float x, float y) const {
+	return x >= _left && x <= _right && y >= _top && y <= _bottom;
 }
 
 void Foil::refresh(bool covered) {
@@ -114,29 +127,30 @@ void Foil::refresh(bool covered) {
 		_covered[i] = covered;
 }
 
-void Foil::onMouseLKeyDown(Common::Point pos) {
-	if (hit(pos))
+// CFoil::OnMouseLKeyDown (150B4A)
+void Foil::onMouseLKeyDown(float x, float y) {
+	if (x >= _left && x <= _right && y >= _top && y <= _bottom)
 		_scratching = true;
 }
 
-void Foil::onMouseMove(Common::Point pos) {
+// CFoil::OnMouseMove (150FB8)
+void Foil::onMouseMove(float x, float y) {
 	if (_scratching)
-		cleanPoint(pos.x - _x, pos.y - _y);
+		cleanPoint(x - _x, y - _y);
 }
 
-// CFoil::CleanPoint: the pieces around the pointer (closer than 1.2 pieces) come off
-void Foil::cleanPoint(int x, int y) {
-	const float cx = roundHalfAway(x / (float)kPiece);
-	const float cy = roundHalfAway(y / (float)kPiece);
-	for (int i = 0; i < _columns; i++) {
-		for (int j = 0; j < _rows; j++) {
-			if (sqrtf((cx - i) * (cx - i) + (cy - j) * (cy - j)) >= 1.2f)
+// CFoil::CleanPoint (150DF8): the pieces closer than 1.2 pieces to the pointer come off
+void Foil::cleanPoint(float x, float y) {
+	const float cx = static_cast<float>(roundHalfAway(x / 18.0f));
+	const float cy = static_cast<float>(roundHalfAway(y / 18.0f));
+	for (int i = 0; static_cast<float>(i) < _columns; i++) {
+		for (int j = 0; static_cast<float>(j) < _rows; j++) {
+			if (!(sqrtf((cx - i) * (cx - i) + (cy - j) * (cy - j)) < 1.2f))
 				continue;
-			const uint index = i + j * _columns;
+			const uint index = static_cast<uint>(i + j * _columns);
 			if (_covered[index]) {
-				Sound *sound = g_ngi->findSound(kSndFoil);
-				if (sound && !sound->isPlaying())
-					g_ngi->playSound(kSndFoil, 0);
+				if (!g_ngi->_soundManager.isPlayed(kSndFoil, 0))
+					g_ngi->_soundManager.play(kSndFoil, 0, -1.0f, -1.0f, 0);
 			}
 			_covered[index] = false;
 		}
@@ -144,22 +158,20 @@ void Foil::cleanPoint(int x, int y) {
 }
 
 float Foil::getCleanPercent() const {
-	if (_covered.empty())
-		return 0.0f;
 	int clean = 0;
 	for (bool covered : _covered)
 		clean += !covered;
 	return clean / (float)_covered.size();
 }
 
-// CFoil::NextPoint(): a zigzag over the columns
+// CFoil::NextPoint (150FE6): a zigzag over the columns
 void Foil::nextPoint() {
-	_row += (_column & 1) ? -1 : 1;
-	if (_rows <= _row || _row < 0) {
-		_column++;
-		_row = (_column & 1) ? _rows - 1 : 0;
+	_row += (static_cast<int>(_column) & 1) ? -1.0f : 1.0f;
+	if (_rows <= _row || _row < 0.0f) {
+		_column += 1.0f;
+		_row = (static_cast<int>(_column) & 1) ? _rows - 1.0f : 0.0f;
 	}
-	cleanPoint(kPiece * _column, kPiece * _row);
+	cleanPoint(18.0f * _column, 18.0f * _row);
 }
 
 bool Foil::nextPoint(uint32 elapsed) {
@@ -171,6 +183,13 @@ bool Foil::nextPoint(uint32 elapsed) {
 // CNotebookController::CNotebookController: the controller is also the notebook of the engine
 Notebook::Notebook(int sceneId) : ISceneController(sceneId) {
 	g_ngi->_notebook = this;
+	g_ngi->getFont("dlg.xml"); // +40
+	_headingFont = g_ngi->getFont("task_dlg_29.fnt");
+	_font = g_ngi->getFont("task_dlg_25.fnt");
+	g_ngi->getFont("task_dlg_24.fnt"); // +52
+	g_ngi->getFont("task_dlg_19.fnt"); // +64
+	_bookmarkFont = g_ngi->getFont("task_dlg_17.fnt");
+	_bookmarkLabelFont = g_ngi->getFont("task_dlg_16.fnt");
 }
 
 Notebook::~Notebook() {
@@ -247,6 +266,16 @@ void Notebook::cleanXml() {
 	_bookmarks.clear(); // ClearBookmarks (15905C)
 	clearHints();
 	_tutorialId = "TUTORIAL_USE_TASK";
+	_purchaseNum = -1;
+}
+
+// CNotebookController::OnPurchaseCompleted (159B2C)
+void Notebook::onPurchaseCompleted(const Common::String &productId, bool showInfo) {
+	const int num = g_ngi->settings().getAdditionalPurchaseNum(productId);
+	if (num > _purchaseNum) {
+		_purchaseNum = num;
+		_showPurchaseInfo = showInfo;
+	}
 }
 
 // CNotebookController::SortTasks (15FB40): pushes the started tasks of the chapter, sorts by number
@@ -274,7 +303,7 @@ void Notebook::updateChapterTasks(const Common::String &taskId) {
 	}
 
 	Task *task = g_ngi->_taskManager->findTask(taskId);
-	if (task && task->_enableChapter == g_ngi->_chapterManager->getActiveChapter() && task->_state != 0) {
+	if (task && task->_enableChapter == g_ngi->_chapterManager->getActiveChapter() && task->getState() != Task::kStateInactive) {
 		if (!_tasks.empty())
 			task->_number = _tasks.back()->_number + 1;
 		_tasks.push_back(task);
@@ -314,7 +343,7 @@ bool Notebook::isAllTasksClosed() const {
 // and differs by more than 10 degrees from the one before when they lean the same way
 void Notebook::checkAngles() {
 	if (_tasks.size() < _angles.size())
-		_angles.resize(_tasks.size());
+		_angles.clear();
 
 	while (_angles.size() < _tasks.size()) {
 		float angle;
@@ -358,7 +387,7 @@ void Notebook::updateHints() {
 		Foil *foil = new Foil(kHintX, i * kHintStep + kHintY, kHintWidth, kHintHeight);
 		foil->refresh(!task->isHintShowing(i));
 		_foils.push_back(foil);
-		_foilHints.push_back(i);
+		_foilHints.push_back(task->getHintText(i));
 	}
 }
 
@@ -386,6 +415,27 @@ void Notebook::unblockNextHint() {
 	}
 }
 
+// CNotebookController::SetAutoFoil (15DF54): the hint of a task that is free to scratch itself
+void Notebook::setAutoFoil() {
+	warning("STUB/untested: CNotebookController::SetAutoFoil");
+	_autoFoilHint = _tasks[_current]->getAvailableHintNum();
+	if (_autoFoilHint < 0) {
+		for (uint i = 0; i < _tasks.size(); i++) {
+			if (_tasks[i]->getAvailableHintNum() >= 0) {
+				_autoFoilHint = _tasks[i]->getAvailableHintNum();
+				_current = i;
+				updateBookMarks();
+				updateHints();
+				break;
+			}
+		}
+	}
+	if (_autoFoilHint >= 0) {
+		_autoFoil = true;
+		g_ngi->_tutorialManager->findTutorial("EXTRA_TUTORIAL_SEE_HELP")->setState(4);
+	}
+}
+
 bool Notebook::checkAutoFoil() const {
 	for (const Task *task : _tasks) {
 		if (task->getAvailableHintNum() >= 0)
@@ -394,14 +444,14 @@ bool Notebook::checkAutoFoil() const {
 	return false;
 }
 
-bool Notebook::isFoilHit(Common::Point pos) const {
+bool Notebook::isFoilHit(float x, float y) const {
 	const Task *task = currentTask();
 	if (!task || _page == kPageCatalog)
 		return false;
 	if (g_ngi->_taskManager->getTime() != -1 && task->_state != Task::kStateClosed)
 		return false;
 	for (uint i = 0; i < _foils.size(); i++) {
-		if (_foils[i]->hit(pos) && !task->isHintShowing(_foilHints[i]) && !task->isHintBlocked(_foilHints[i]))
+		if (_foils[i]->hit(x, y) && !task->isHintShowing(i) && !task->isHintBlocked(i))
 			return true;
 	}
 	return false;
@@ -432,20 +482,22 @@ void Notebook::showHint(int index) {
 		unblockNextHint();
 		updateBonusCount();
 	} else {
-		setBonusesVisible(false);
+		_textBonus->hide();
+		_textBonusCount->hide();
 		tasks.startTimer();
 		blockHints();
 		showGiveButtonHint(isTimerShowing());
 	}
 }
 
-// CNotebookController::ShowGiveButtonHint: the more-hints button is offered while the timer runs
+// CNotebookController::ShowGiveButtonHint (15C294): offered while the hint timer runs
 void Notebook::showGiveButtonHint(bool timerShowing) {
-	const Task *task = currentTask();
-	if (!timerShowing || isAllTasksClosed() || !task || task->_state == Task::kStateClosed) {
-		setElementVisible("GIVE_HINT", false);
-	} else if (_page == kPageTask) {
-		setElementVisible("GIVE_HINT", true);
+	if (!timerShowing || isAllTasksClosed() || _current == -1 || _tasks[_current]->getState() == Task::kStateClosed) {
+		_scene->_guiManager->getElement("GIVE_HINT")->deactivate();
+		_scene->_guiManager->getElement("GIVE_HINT")->hide();
+	} else if (_page != kPageBuy && _page != kPageCatalog) {
+		_scene->_guiManager->getElement("GIVE_HINT")->activate();
+		_scene->_guiManager->getElement("GIVE_HINT")->show();
 	}
 }
 
@@ -533,23 +585,18 @@ void Notebook::activateGuiMenuBuy(bool buy) {
 }
 
 void Notebook::onShow() {
-	// the texts and the fonts (CFontController::GetFont, CTextContainer)
+	// the texts (CTextContainer)
 	_russian = g_ngi->getResourceLocale() == Common::String("ru");
 	const Common::Path directory(Common::String("data/res_") + g_ngi->getResourceLocale());
-	const Common::Path fonts = directory.join("Fonts");
-	if (!_texts.load(directory) || !_headingFont.load(fonts.join("task_dlg_29.fnt")) || !_font.load(fonts.join("task_dlg_25.fnt")))
-		warning("Could not load the texts or fonts of the notebook");
-	if (!_bookmarkFont.load(fonts.join("task_dlg_17.fnt")) || !_bookmarkLabelFont.load(fonts.join("task_dlg_16.fnt")))
-		warning("Could not load the fonts of the bookmarks of the notebook");
+	if (!_texts.load(directory))
+		warning("Could not load the texts of the notebook");
 
-	// (the original scrolls the inventory out of the way here, CInventoryController::ScrollOut)
+	static_cast<InventoryController *>(g_ngi->_inventory->_controller.get())->scrollOut();
 	_current = -1;
 	_pressed = false;
 	_blinkTimer = -1;
 	_pulse = _pulseStep = _pulseWait = 0;
 	_blinkStep = 0;
-	_autoFoil = false;
-	_autoFoilHint = -1;
 
 	if (_tutorial) {
 		if (!_tasks.empty())
@@ -566,16 +613,17 @@ void Notebook::onShow() {
 
 	// CSettings::GetIsCompleted is not ported, the catalog bookmark follows the tutorials
 	warnOnce("CSettings::GetIsCompleted: the settings are not ported (the catalog bookmark follows the tutorials)");
-	if (AniObject *catalog = _scene->findAniObjectById(ANI_MARK_CATALOG, 0)) {
-		if (g_ngi->_tutorialManager->isTutorialCompleted())
-			catalog->_flags |= 4; // the visible flag (+8 & 1 of the original)
-		else
-			catalog->_flags &= ~4;
-	}
+	AniObject *catalog = _scene->findAniObjectById(ANI_MARK_CATALOG, 0);
+	if (g_ngi->_tutorialManager->isTutorialCompleted())
+		catalog->_flags |= 4; // the visible flag (+8 & 1 of the original)
+	else
+		catalog->_flags &= ~4;
 	// ("1st_run_press_note" is an event of the analytics of the original)
 	if (!g_ngi->_tutorialManager->isActive() && _tutorialId != "EXTRA_TUTORIAL_SEE_HELP" && _tutorialId != "EXTRA_TUTORIAL_SEE_EXTRA_HELP" && _tutorialId != "UNDEF")
 		_tutorialId = "AFTER_TUTORIAL_SEE_ALL_TASKS";
 	checkTutorial();
+	if (g_ngi->_taskManager->getBonuses() > 0)
+		static_cast<GuiText *>(_textBonusCount)->setText(Common::String::format("%d", g_ngi->_taskManager->getBonuses()));
 }
 
 // CNotebookController::CheckTutorial (15B604)
@@ -616,8 +664,7 @@ void Notebook::checkTutorial() {
 			if (!stopped)
 				return;
 		}
-		const Sound *sound = g_ngi->findSound(SND_CMN_082);
-		if (sound && sound->isPlaying())
+		if (g_ngi->_soundManager.isPlayed(SND_CMN_082, 0))
 			return;
 		_tutorialId = "EXTRA_TUTORIAL_SEE_EXTRA_HELP";
 	} else {
@@ -637,22 +684,22 @@ bool Notebook::isBookMarksHit(Common::Point pos) const {
 }
 
 void Notebook::onHide() {
-	// (the original scrolls the inventory back in here, CInventoryController::ScrollIn)
+	const ArcadeInterface::State arcade = g_ngi->arcadeInterface().getState();
+	if (arcade != ArcadeInterface::kShown && arcade != ArcadeInterface::kScrollingIn)
+		static_cast<InventoryController *>(g_ngi->_inventory->_controller.get())->scrollIn();
 	g_ngi->_catalogManager->hide();
 	updateBuyPage(kPageTask);
 	setCatalogMark(ST_MARK_CATALOG);
 	// the notebook button of the inventory is released: PIC_INV_TASK shows, PIC_INV_TASK_PRESSED hides
-	if (g_ngi->_inventoryScene && g_ngi->_inventoryScene->_guiManager) {
-		if (GuiElement *task = g_ngi->_inventoryScene->_guiManager->getElement("PIC_INV_TASK"))
-			task->show();
-		if (GuiElement *pressed = g_ngi->_inventoryScene->_guiManager->getElement("PIC_INV_TASK_PRESSED"))
-			pressed->hide();
-	}
+	g_ngi->_inventory->_guiManager->getElement("PIC_INV_TASK")->show();
+	g_ngi->_inventory->_guiManager->getElement("PIC_INV_TASK_PRESSED")->hide();
 	_autoFoil = false;
 	_autoFoilHint = -1;
 }
 
 void Notebook::onUpdate(uint32 elapsed) {
+	if (_purchaseNum >= 0)
+		warnOnce("STUB/untested: CNotebookController::ApplyPurchase");
 	_pulse += elapsed;
 	if (_pulseStep > 3)
 		_pulseWait += elapsed;
@@ -688,16 +735,10 @@ void Notebook::onUpdate(uint32 elapsed) {
 
 // CNotebookController::RemoveFoil: the hint is revealed by itself
 void Notebook::removeFoil(uint32 elapsed) {
-	for (uint i = 0; i < _foilHints.size(); i++) {
-		if (_foilHints[i] == _autoFoilHint) {
-			if (!_foils[i]->nextPoint(elapsed)) {
-				_autoFoil = false;
-				showHint(_autoFoilHint);
-			}
-			return;
-		}
+	if (!_foils[_autoFoilHint]->nextPoint(elapsed)) {
+		_autoFoil = false;
+		showHint(_autoFoilHint);
 	}
-	_autoFoil = false;
 }
 
 void Notebook::onMessage(const Common::String &name, const Common::String &param, MessageQueue *queue) {
@@ -716,41 +757,41 @@ void Notebook::onMessage(const Common::String &name, const Common::String &param
 	} else if (name == "TIMER_STOPPED") {
 		showGiveButtonHint(isTimerShowing());
 		unblockNextHint();
-	} else {
-		Common::String text = Common::String::format("notebook message %s is not handled", name.c_str());
-		warnOnce(text.c_str());
+	} else if (name == "PURCHASE_COMPLETED") {
+		onPurchaseCompleted(param, false);
 	}
+	// the scene below gets every message
+	if (Scene *below = g_ngi->getSceneInStack(0))
+		below->message(name, param, queue);
 }
 
 bool Notebook::onMouseLKeyDown(uint32 id, float x, float y) {
-	const Common::Point pos(x, y);
 	_pressed = true;
 	const Task *task = currentTask();
 	if (!task || _page == kPageCatalog)
-		return false;
+		return true;
 	if (g_ngi->_taskManager->getTime() != -1 && task->_state != Task::kStateClosed)
-		return false;
+		return true;
 	for (uint i = 0; i < _foils.size(); i++) {
-		if (_foils[i]->hit(pos) && !task->isHintShowing(_foilHints[i]) && !task->isHintBlocked(_foilHints[i])) {
-			_foils[i]->onMouseLKeyDown(pos);
-			return false;
+		if (_foils[i]->hit(x, y) && !task->isHintShowing(i) && !task->isHintBlocked(i)) {
+			_foils[i]->onMouseLKeyDown(x, y);
+			return true;
 		}
 	}
-	return false;
+	return true;
 }
 
 bool Notebook::onMouseMove(uint32 id, float x, float y) {
-	const Common::Point pos(x, y);
 	const Task *task = currentTask();
 	if (!task || _page == kPageCatalog)
 		return false;
 	for (uint i = 0; i < _foils.size(); i++) {
-		if (!_foils[i]->hit(pos) || task->isHintBlocked(_foilHints[i]))
+		if (!_foils[i]->hit(x, y) || task->isHintBlocked(i))
 			continue;
-		_foils[i]->onMouseMove(pos);
+		_foils[i]->onMouseMove(x, y);
 		if (_pressed && (g_ngi->_taskManager->getTime() == -1 || task->_state == Task::kStateClosed) &&
-				_foils[i]->isEnd() && !task->isHintShowing(_foilHints[i]))
-			showHint(_foilHints[i]);
+				_foils[i]->isEnd() && !task->isHintShowing(i))
+			showHint(i);
 		return false;
 	}
 	return false;
@@ -778,7 +819,7 @@ bool Notebook::onMouseLKeyUp(uint32 id, float x, float y) {
 		updateBuyPage(kPageTask);
 		setCatalogMark(ST_MARK_CATALOG);
 		g_ngi->popScene(); // CGame::PopScene
-		return true;
+		return false;
 	}
 
 	for (uint i = 0; i < _bookmarks.size(); i++) {
@@ -807,11 +848,11 @@ bool Notebook::onMouseLKeyUp(uint32 id, float x, float y) {
 			task->getText()->onMouseUp(x, y);
 		for (uint i = 0; task && i < _foils.size(); i++) {
 			// the link of a hint that was scratched free
-			if (_foils[i]->isEnd() && task->isHintShowing(_foilHints[i]))
-				task->getHintText(_foilHints[i])->onMouseUp(x, y);
-			if (_foils[i]->hit(pos) && !task->isHintShowing(_foilHints[i])) {
+			if (_foils[i]->isEnd() && task->isHintShowing(i))
+				_foilHints[i]->onMouseUp(x, y);
+			if (_foils[i]->hit(pos.x, pos.y) && !task->isHintShowing(i)) {
 				_foils[i]->onMouseLKeyUp();
-				if (task->isHintBlocked(_foilHints[i])) {
+				if (task->isHintBlocked(i)) {
 					play(kSndBlocked);
 					if (isTimerShowing())
 						_blinkTimer = 0;
@@ -955,7 +996,7 @@ void Notebook::renderBookmarks() const {
 	const Dims check = size(kPicCheck);
 	const bool german = g_ngi->getResourceLocale() == Common::String("de");
 	const bool russian = _russian;
-	const BitmapFont &labelFont = german ? _bookmarkLabelFont : _bookmarkFont;
+	const BitmapFont &labelFont = german ? *_bookmarkLabelFont : *_bookmarkFont;
 	for (int i = 0; i < count; i++) {
 		const float x = kBookmarkX;
 		const float y = kBookmarkY + kBookmarkStep * i;
@@ -976,7 +1017,7 @@ void Notebook::renderBookmarks() const {
 		float numberWidth;
 		float numberHeight;
 		const Common::String number = Common::String::format("%d", i + 1);
-		_bookmarkFont.getTextSize(number, numberWidth, numberHeight);
+		_bookmarkFont->getTextSize(number, numberWidth, numberHeight);
 		const float numberX = (checkX + check.x * 0.5f) - numberHeight * 0.5f - (russian ? 4 : 0);
 		const float numberY = (checkY + check.y * 0.5f) + numberWidth * 0.5f;
 		float labelWidth;
@@ -984,7 +1025,7 @@ void Notebook::renderBookmarks() const {
 		labelFont.getTextSize(label, labelWidth, labelHeight);
 		const float labelY = (numberY + labelGap) + labelWidth;
 		const float quarterTurn = -1.5707964f;
-		_bookmarkFont.printRotate(g_ngi->_backgroundSurface, number, numberX, numberY, quarterTurn);
+		_bookmarkFont->printRotate(g_ngi->_backgroundSurface, number, numberX, numberY, quarterTurn);
 		labelFont.printRotate(g_ngi->_backgroundSurface, label, x + 12.0f, labelY, quarterTurn);
 		if (_tasks[i]->_state == Task::kStateClosed)
 			blit(kPicCheck, (int)checkX, (int)checkY);
@@ -997,14 +1038,14 @@ void Notebook::renderTaskPage() const {
 	const Notebook &notebook = *this;
 	const Task *task = notebook.currentTask();
 	if (!task) {
-		text(_font, Common::Rect(130, 210, 380, 360), _texts.getText("STR_TASK_CONTROLLER_NO_TASK"));
+		text(*_font, Common::Rect(130, 210, 380, 360), _texts.getText("STR_TASK_CONTROLLER_NO_TASK"));
 		return;
 	}
 
 	// Headings: the task, and the hints while the task is open
-	text(_headingFont, Common::Rect(177, 121, 327, 151), _texts.getText("STR_TASK_CONTROLLER_QUESTION"));
+	text(*_headingFont, Common::Rect(177, 121, 327, 151), _texts.getText("STR_TASK_CONTROLLER_QUESTION"));
 	if (task->_state != Task::kStateClosed && g_ngi->_tutorialManager->isTutorialCompleted())
-		text(_headingFont, Common::Rect(507, 121, 657, 151), _texts.getText("STR_TASK_CONTROLLER_HINT"));
+		text(*_headingFont, Common::Rect(507, 121, 657, 151), _texts.getText("STR_TASK_CONTROLLER_HINT"));
 
 	task->getText()->print(130.0f, 240.0f, 250.0f, 120.0f, BitmapFont::kAlignCenter, BitmapFont::kVerticalCenter);
 	if (task->_state == Task::kStateClosed) {
@@ -1017,13 +1058,13 @@ void Notebook::renderTaskPage() const {
 		const int time = g_ngi->_taskManager->getTime();
 		const Common::String clock = Common::String::format("%02d : %02d", time / 60000, (time - 60000 * (time / 60000)) / 1000);
 		const int top = 490 - (_russian ? 5 : 0);
-		text(_russian ? _headingFont : _font, Common::Rect(455, top, 680, top + 74), clock);
+		text(_russian ? *_headingFont : *_font, Common::Rect(455, top, 680, top + 74), clock);
 	}
 
 	if (task->_state != Task::kStateClosed) {
 		for (uint i = 0; i < notebook._foils.size(); i++) {
-			text(_font, Common::Rect(438, 200 + 110 * i - 15, 478, 200 + 110 * i + 15), Common::String::format("%d", i + 1));
-			task->getHintText(notebook._foilHints[i])->print(479.0f, i * 110.0f + 180.0f, 221.0f, 90.0f, BitmapFont::kAlignCenter, BitmapFont::kVerticalCenter);
+			text(*_font, Common::Rect(438, 200 + 110 * i - 15, 478, 200 + 110 * i + 15), Common::String::format("%d", i + 1));
+			notebook._foilHints[i]->print(479.0f, i * 110.0f + 180.0f, 221.0f, 90.0f, BitmapFont::kAlignCenter, BitmapFont::kVerticalCenter);
 		}
 	}
 }
@@ -1037,15 +1078,16 @@ void Notebook::renderFoils() const {
 		return;
 
 	const bool cheater = g_ngi->debugger().isCheater();
-	const Dims piece = size(kPicFoil);
 	for (uint i = 0; i < notebook._foils.size(); i++) {
 		const Foil &foil = *notebook._foils[i];
-		blit(kPicFoilBack, foil._area.left + 4, foil._area.top + 4);
+		blit(foil._back->_id, foil._left + 4.0f, foil._top + 4.0f);
 		for (int column = 0; !cheater && column < foil._columns; column++) {
 			for (int row = 0; row < foil._rows; row++) {
-				const int index = column + row * foil._columns;
-				if (foil._covered[index])
-					blit(kPicFoil, foil._x + column * Foil::kPiece - piece.x / 2, foil._y + row * Foil::kPiece - piece.y / 2, foil._angles[index]);
+				const int index = static_cast<int>(column + row * foil._columns);
+				if (foil._covered[index]) {
+					blit(foil._piece->_id, column * Foil::kPiece + foil._x - foil._halfWidth, row * Foil::kPiece + foil._y - foil._halfHeight,
+						static_cast<int>(foil._angles[index] * 180.0f / M_PI));
+				}
 			}
 		}
 	}
@@ -1053,10 +1095,10 @@ void Notebook::renderFoils() const {
 		const Foil &foil = *notebook._foils[i];
 		if (!foil.isStart())
 			continue;
-		const int centerX = (foil._area.left + foil._area.right) / 2;
-		const int centerY = (foil._area.top + foil._area.bottom) / 2;
+		const int centerX = static_cast<int>((foil._left + foil._right) * 0.5f);
+		const int centerY = static_cast<int>((foil._top + foil._bottom) * 0.5f);
 		int picture = kPicBlocked;
-		if (!task->isHintBlocked(notebook._foilHints[i]))
+		if (!task->isHintBlocked(i))
 			picture = notebook._pulse <= 499 ? kPicScratchAlpha : kPicScratchText; // flashes
 		const Dims marker = size(picture);
 		blit(picture, centerX - marker.x / 2, centerY - marker.y / 2);

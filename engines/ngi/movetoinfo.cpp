@@ -75,7 +75,7 @@ float MoveToInfo::processItem(Item &item, float step) {
 
 // CMoveToInfo::MoveCartesian (1124C2)
 bool MoveToInfo::moveCartesian(float step, Item *x, Item *y, Item *z, GameObject *object) {
-	const Common::Point position = object->getPosition();
+	const Vector2 position = object->getPositionF();
 	float newX = position.x;
 	float newY = position.y;
 	float newZ = object->_z;
@@ -95,18 +95,18 @@ bool MoveToInfo::moveCartesian(float step, Item *x, Item *y, Item *z, GameObject
 			finished = true;
 	}
 	// CVisibleObject::SetPos (slot 20) with x, y, z
-	object->setPositionF(newX, newY);
 	object->_z = newZ;
+	object->setPositionF(newX, newY);
 	return !finished;
 }
 
 // CMoveToInfo::MovePolar (112588)
 bool MoveToInfo::movePolar(float step, Item *radius, Item *angle, GameObject *object) {
-	const Common::Point position = object->getPosition();
+	const Vector2 position = object->getPositionF();
 	const float x = position.x;
 	const float y = position.y;
 	float length = vectorLength(x, y, _centerX, _centerY);
-	float phi = static_cast<float>(acosf(vectorDot(1.0f, 0.0f, _centerX - x, _centerY - y)) * 180.0 / kPi);
+	float phi = static_cast<float>(static_cast<double>(acosf(vectorDot(1.0f, 0.0f, _centerX - x, _centerY - y)) * 180.0f) / kPi);
 	if (_centerY < y)
 		phi = (180.0f - phi) + 180.0f;
 	bool finished = false;
@@ -199,7 +199,7 @@ void MoveToInfo::setStartParam(const char *name, float value) {
 
 // CMoveToInfo::SetStartParams (112BF0)
 void MoveToInfo::setStartParams(GameObject *object) {
-	const Common::Point position = object->getPosition();
+	const Vector2 position = object->getPositionF();
 	setStartParam("crtX", position.x);
 	setStartParam("crtY", position.y);
 	setStartParam("crtZ", object->_z);
@@ -216,7 +216,7 @@ void MoveToInfo::setStartParams(GameObject *object) {
 		phi = 0.0f;
 	} else {
 		length = vectorLength(x, y, _centerX, _centerY);
-		phi = static_cast<float>(acosf(vectorDot(1.0f, 0.0f, _centerX - x, _centerY - y)) * 180.0 / kPi);
+		phi = static_cast<float>(static_cast<double>(acosf(vectorDot(1.0f, 0.0f, _centerX - x, _centerY - y)) * 180.0f) / kPi);
 	}
 	setStartParam("crtRo", length);
 	setStartParam("crtPhi", phi);

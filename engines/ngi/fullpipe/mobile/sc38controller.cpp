@@ -91,7 +91,7 @@ void Sc38Controller::countBehavior(uint32 elapsed) {
 					_bossChatter._counter = 0;
 				}
 			} else if ((_bottle->_flags & 4) && _bottle->currStatics()->_staticsId == ST_BTL38_FULL && state == ST_GLV_NOHAMMER) {
-				_scene->runQueueWithAni(QU_GLV_DRINKBOTTLE, _boss, 2);
+				_scene->runQueueObject(copyQueue(_scene, QU_GLV_DRINKBOTTLE), _boss, 2);
 				_bossChatter._counter = 0;
 			} else {
 				int queueId = 0;
@@ -113,7 +113,7 @@ void Sc38Controller::countBehavior(uint32 elapsed) {
 						queueId = QU_GLV_PROPOSE_NOHMR;
 				}
 				if (repeatsAllowed(_bossChatter, queueId)) {
-					_scene->runQueue(queueId);
+					_scene->runQueue(copyQueue(_scene, queueId), 4);
 					_bossChatter._counter = 0;
 				}
 			}
@@ -140,7 +140,7 @@ void Sc38Controller::countBehavior(uint32 elapsed) {
 				queueId = QU_DLD_ICK;
 			}
 			if (repeatsAllowed(_tallyChatter, queueId)) {
-				_scene->runQueue(queueId);
+				_scene->runQueue(copyQueue(_scene, queueId), 4);
 				_tallyChatter._counter = 0;
 			}
 		}
@@ -167,7 +167,7 @@ void Sc38Controller::countBehavior(uint32 elapsed) {
 					queueId = QU_MLS_TURNR;
 			}
 			if (repeatsAllowed(_shortyChatter, queueId)) {
-				_scene->runQueue(queueId);
+				_scene->runQueue(copyQueue(_scene, queueId), 4);
 				_shortyChatter._counter = 0;
 			}
 		}
@@ -236,10 +236,10 @@ void Sc38Controller::onTryTakeBottle() {
 	MessageQueue *queue = _boss->getMessageQueue();
 	if (!queue || queue->canInterrupt()) {
 		if (_boss->currStatics()->_staticsId == ST_GLV_NOHAMMER) {
-			_boss->setStatic(ST_GLV_NOHAMMER);
+			_boss->setStatic(ST_GLV_NOHAMMER, false);
 			_boss->startMovement(MV_GLV_LOOKMAN, 0, -1);
 		} else {
-			_boss->setStatic(ST_GLV_HAMMER);
+			_boss->setStatic(ST_GLV_HAMMER, false);
 			_boss->startMovement(MV_GLV_LOOKHMR, 0, -1);
 		}
 		_bossChatter._counter = 0;
@@ -279,7 +279,7 @@ void Sc38Controller::testBottle() {
 void Sc38Controller::onHide() {
 	_bossWaits = false;
 	if (_dominos && (_dominos->_flags & 4) && _dominos->currStatics()->_staticsId == ST_DMS_4)
-		_dominos->setStatic(ST_DMS_3);
+		_dominos->setStatic(ST_DMS_3, false);
 	if (_tutorial != "UNDEF") {
 		g_ngi->_tutorialManager->finishTutorial(_tutorial);
 		_tutorial = "UNDEF";
@@ -314,14 +314,14 @@ void Sc38Controller::onShow() {
 	_tallyChatter._counter = 1245;
 	_shortyChatter._counter = 2490;
 
-	if (g_ngi->getStateId(sO_Boss) == g_ngi->getStateValue(sO_Boss, sO_IsSleeping)) {
+	if (g_ngi->getState(sO_Boss) == sO_IsSleeping) {
 		_shorty->_flags &= ~4;
 		_tally->stopMovement();
 		_tally->_flags &= ~4;
 		_domino0->_flags &= ~4;
 		_dominos->_flags &= ~4;
 		_domino1->_flags &= ~4;
-	} else if (g_ngi->getStateId(sO_Boss) == g_ngi->getStateValue(sO_Boss, sO_WithoutHammer)) {
+	} else if (g_ngi->getState(sO_Boss) == sO_WithoutHammer) {
 		_dominos->setOldAniPos(598, 464, 21);
 	}
 

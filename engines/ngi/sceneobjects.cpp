@@ -73,9 +73,9 @@ int Selection::removeThis(int arg2, int arg3) {
 	return 0;
 }
 
-void *Selection::loadTexture() {
-	stub("Selection::loadTexture");
-	return nullptr;
+// CSelection::Load (124418): only the size of the texture that RecreateTexture made
+uint Selection::loadTexture() {
+	return _texture ? _texture->getSizeInMemory() : 0;
 }
 
 // CSelection::SetParam (12444E)
@@ -97,9 +97,13 @@ void Selection::setSigma(float sigma) {
 void Selection::setColor() {
 }
 
-int Selection::unloadTexture() {
-	stub("Selection::unloadTexture");
-	return 0;
+// CSelection::Unload (1244B8)
+uint Selection::unloadTexture() {
+	if (!_texture) {
+		warning("STUB/untested: CSelection::Unload without the texture of RecreateTexture");
+		return 0;
+	}
+	return _texture->unloadTexture();
 }
 
 void Selection::blurTexture() {
@@ -121,7 +125,7 @@ void Selection::init(const XmlNode &node) {
 }
 
 void Selection::getXmlData(Common::String &text) {
-	stub("Selection::getXmlData");
+	getXmlDataVisible(text);
 }
 
 void Selection::setXmlData(const XmlNode &node) {
@@ -186,9 +190,9 @@ Vector2 HitregionObject::calcPos() const {
 	pos.x = 0;
 	pos.y = 0;
 	if (_owner && _rect) {
-		const Common::Point topLeft = _owner->getPosition();
-		pos.x = (float)topLeft.x + _left * _owner->_scaleX;
-		pos.y = (float)topLeft.y + _top * _owner->_scaleY;
+		const Vector2 topLeft = _owner->getPositionF();
+		pos.x = topLeft.x + _left * _owner->_scaleX;
+		pos.y = topLeft.y + _top * _owner->_scaleY;
 	}
 	return pos;
 }
@@ -198,9 +202,9 @@ Vector2 HitregionObject::calcSize() const {
 	size.x = 0;
 	size.y = 0;
 	if (_owner && _rect) {
-		const Common::Point ownerSize = _owner->getSize();
-		size.x = (float)ownerSize.x + (_right - _left) * _owner->_scaleX;
-		size.y = (float)ownerSize.y + (_bottom - _top) * _owner->_scaleY;
+		const Vector2 ownerSize = _owner->getSizeF();
+		size.x = ownerSize.x + (_right - _left) * _owner->_scaleX;
+		size.y = ownerSize.y + (_bottom - _top) * _owner->_scaleY;
 	}
 	return size;
 }
@@ -311,6 +315,7 @@ MoveAniObject::MoveAniObject(MoveAniObject *src, uint32 id) : AniObject(src) {
 MoveAniObject::MoveAniObject(Scene *scene) : AniObject(scene) {
 	warning("STUB/untested: CMoveAniObject::CMoveAniObject");
 	initFields();
+	_title = "CMoveAniObject";
 }
 
 // CMoveAniObject::CMoveAniObject (1122D8)

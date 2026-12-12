@@ -171,7 +171,7 @@ bool GameLoader::readSavegame(const char *fname) {
 		_sc2array[i]._isLoaded = false;
 	}
 
-	// XML projects: the objects are in CStateManager (the GameVar is its mirror), the rest in sections
+	// XML projects: CStateManager and the other managers are saved in sections
 	if (xmlProject)
 		return g_ngi->readSaveSections(hasExtension ? &extension : nullptr, v);
 
@@ -569,7 +569,7 @@ bool PicAniInfo::load(MfcArchive &file) {
 	debugC(5, kDebugLoading, "PicAniInfo::load()");
 
 	type = file.readUint32LE();
-	objectId = file.readUint16LE();
+	objectId = file.readSint16LE();
 	padding6 = file.readUint16LE();
 	copyId = file.readUint32LE();
 	sceneId = file.readUint16LE();
