@@ -263,7 +263,7 @@ void Sc09Controller::checkTutorial() {
 
 // CSc09Controller::TestGrit (1714CC)
 void Sc09Controller::testGrit() {
-	if (!_grit->currStatics() || _grit->currStatics()->_staticsId != ST_GRT9_GRIT)
+	if (!_grit->currStatics() || _grit->currStatics()->_id != ST_GRT9_GRIT)
 		return;
 	const InventoryItem *coin = g_ngi->_inventory->getItemByName("ANI_INV_COIN");
 	bool bootEgg = false;
@@ -281,7 +281,7 @@ void Sc09Controller::testGrit() {
 bool Sc09Controller::canSwipeMan(float x, float y) {
 	if (!controllerRunsSceneLogic())
 		return FPController::canSwipeMan(x, y);
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	if (_dragIndex < 0) {
 		if (hit)
 			return (uint16)hit->_id != ANI_VISUNCHIK;
@@ -411,7 +411,7 @@ void Sc09Controller::doWinArcade() {
 		doStopShoot();
 		_gulper->setStatic(ST_GLT_SIT, false);
 		_gulper->startMovement(MV_GLT_FLYAWAY, 0, -1);
-		g_ngi->_exitManager->setExitState(PIC_SC9_URTRUBA, 1);
+		g_ngi->_exitManager->setExitState(PIC_SC9_URTRUBA, kExitShown);
 		g_ngi->setState(sO_Jug, sO_Unblocked);
 		g_ngi->setState(sO_RightStairs_9, sO_IsOpened);
 		_gulperPresent = false;
@@ -647,7 +647,7 @@ void Sc09Controller::onShow() {
 	_eggs[0] = states.getLogicStatePtr(eggs, sO_Egg1);
 	_eggs[1] = states.getLogicStatePtr(eggs, sO_Egg2);
 	_eggs[2] = states.getLogicStatePtr(eggs, sO_Egg3);
-	g_ngi->_exitManager->setExitState(PIC_SC9_URTRUBA, 0);
+	g_ngi->_exitManager->setExitState(PIC_SC9_URTRUBA, kExitHidden);
 	g_ngi->lift().enableButton(sO_Level1, projectId("ST_LBN_1N"));
 	_shootIdle = 0;
 	g_ngi->_exitManager->setExitAngle(PIC_SC9_LADDER_R, 0.0f);
@@ -724,7 +724,7 @@ void Sc09Controller::onUpdate(uint32 elapsed) {
 		return;
 	}
 	FPController::onUpdate(elapsed);
-	if (!hero()->currMovement() && hero()->currStatics() && hero()->currStatics()->_staticsId == ST_MAN9_SHOOT)
+	if (!hero()->currMovement() && hero()->currStatics() && hero()->currStatics()->_id == ST_MAN9_SHOOT)
 		_shootIdle += elapsed;
 	if ((uint32)_shootIdle > 9999) {
 		doStopShoot();
@@ -771,7 +771,7 @@ bool Sc09Controller::onMouseLKeyDown(uint32 id, float x, float y) {
 	_dragIndex = -1;
 	if (!getGameLoaderInteractionController()->_enabled)
 		return FPController::onMouseLKeyDown(id, x, y);
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	bool grabbed = false;
 	for (uint i = 0; i < _hangers.size(); i++) {
 		Visunchik &hanger = _hangers[i];
@@ -801,7 +801,7 @@ bool Sc09Controller::onMouseLKeyUp(uint32 id, float x, float y) {
 	_touching = false;
 	_dragged = false;
 	const int oldDragIndex = _dragIndex;
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	bool handled = false;
 	if (hit) {
 		if ((uint16)hit->_id == ANI_VISUNCHIK) {
@@ -832,7 +832,7 @@ bool Sc09Controller::onMouseLKeyUp(uint32 id, float x, float y) {
 		}
 	}
 	if (!done) {
-		if (hero()->currStatics() && hero()->currStatics()->_staticsId == ST_MAN9_SHOOT) {
+		if (hero()->currStatics() && hero()->currStatics()->_id == ST_MAN9_SHOOT) {
 			if (_spitter->visibleHit(x, y))
 				doShoot();
 		}

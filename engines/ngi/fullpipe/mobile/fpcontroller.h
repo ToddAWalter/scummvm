@@ -26,10 +26,18 @@
 #include "common/hashmap.h"
 
 #include "ngi/scenecontroller.h"
+#include "ngi/vector2.h"
 
 namespace NGI {
 
 class AniObject;
+class BitmapFont;
+
+/** the key of the border map of CFPController */
+enum SideMove : uint32 {
+	kSideLeft = 0xFFFFFFFF,
+	kSideRight = 1
+};
 
 /** CFPController: base of the scene controllers; offsets in the comments are the original's */
 class FPController : public ISceneController {
@@ -76,6 +84,8 @@ public:
 	/** CFPController::SkipArcade clears +213; the controllers of the arcade scenes override it */
 	virtual void skipArcade() { _skipArcade = false; }
 	virtual bool canSwipeMan(float x, float y) { return true; }
+	/** CFPController::OnCloseUpsell (slot 72): empty here */
+	virtual void onCloseUpsell() {}
 	/** CFPController::IsNeedReact (slot 73): tap on something that reacts, ANI_REACT shines there */
 	virtual bool isNeedReact(float x, float y);
 	/** CFPController::CheckTutorial (slot 70): empty here, scenes with a tutorial override it */
@@ -187,14 +197,10 @@ protected:
 	/** +20: walk queue, +24: interaction queue; the hero holds one (_gameVersion >= 201509) */
 	MessageQueue *_walkQueue = nullptr;
 	MessageQueue *_interactionQueue = nullptr;
-	GameObject *_interactObject = nullptr; // +88: the object of the interaction under the cursor
+	VisibleObject *_interactObject = nullptr; // +88: the object of the interaction under the cursor
 	Common::HashMap<uint, int> _cursorTypes; // +96: object id -> cursor type of the CURSORS of the scene
-	bool _hasLeftBorder = false; // +120: swipe target points of the borders (key -1 left, 1 right)
-	bool _hasRightBorder = false;
-	float _leftBorderX = 0;
-	float _leftBorderY = 0;
-	float _rightBorderX = 0;
-	float _rightBorderY = 0;
+	const BitmapFont *_font = nullptr; // +144: "dbg.xml", never read
+	Common::HashMap<uint32, Vector2> _borders; // +120: swipe target points of the borders, key SideMove
 	bool _touching = false; // +150: the button is down
 	bool _dragged = false; // +151: the camera was moved while the button was down
 	float _touchOffsetX = -1; // +152, +156: the touch relative to the camera
@@ -213,6 +219,7 @@ protected:
 	bool _field149 = true; // +149
 	bool _swiped = false; // +212: a swipe was made, the tap is not handled
 	bool _skipArcade = false; // +213
+	bool _upsellShown = false; // +214: the upsell scene was pushed (MSG_SHOW_UPSELL)
 };
 
 /** lrand48() of the Android code: 0 .. 0x7FFFFFFF */
@@ -225,7 +232,7 @@ void createSceneController(int sceneId);
 
 /** CGame::AssignController: the controller of the scene, CFPController for the others */
 FPController &sceneController(Scene &scene);
-/** The controller of the scene, made at first use; some are no FPController (CDebugController) */
+/** The controller of the scene (made at first use before 201509); not always an FPController */
 ISceneController &ensureSceneController(Scene &scene);
 
 } // End of namespace NGI

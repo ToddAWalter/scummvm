@@ -65,23 +65,26 @@ struct RoamingParamItem {
 
 class Scene : public Background {
  public:
+	/** CScene +40, +44: the scroll position */
+	float _x = 0.0f;
+	float _y = 0.0f;
 	/** list items are owned */
 	Common::Array<AniObject *> _aniObjects;
 
 	// Includes non-owning references to roaming XML actors from other scenes.
 	Common::Array<AniObject *> _renderableAnis;
 	/** CScene +176 (201509): every object in render order, kept between the frames */
-	Common::Array<GameObject *> _renderables;
+	Common::Array<VisibleObject *> _renderables;
 	void repopulateRenderables();
 	void sortRenderablesPersistent();
-	void renderableAdded(GameObject *object) override;
+	void renderableAdded(VisibleObject *object) override;
 	/** CScene +152 (map +156): the roaming objects, key id | copy << 16, unique, not owned */
-	Common::Array<GameObject *> _roamingObjects;
+	Common::Array<VisibleObject *> _roamingObjects;
 	/** the roaming animations (key order) that the scene does not own */
 	Common::Array<AniObject *> getRoamingAnis() const;
-	GameObject *findRoamingObject(uint key) const;
+	VisibleObject *findRoamingObject(uint key) const;
 	/** AddRoamingObjects (12300C), AddRoamingObject (123D0C): nothing when the key is taken */
-	void insertRoamingObject(GameObject *object);
+	void insertRoamingObject(VisibleObject *object);
 	/** CScene +309, the attribute "picNotLoad": the pictures are not loaded with the scene */
 	bool _picNotLoad = false;
 	/** CScene +356, +360: the objects a load goes through and how many are done */
@@ -99,7 +102,7 @@ class Scene : public Background {
 	uint loadRoamings(bool all);
 	uint unloadRoamings(bool all);
 	/** AddRoamingObject 123DF0, RemoveRoamingObject 121E8A, RemoveRoamingObjectAnyCopes 121EBC */
-	void addRoamingObject(GameObject *object, bool load);
+	void addRoamingObject(VisibleObject *object, bool load);
 	/** CScene::AddRoamingObjects (12300C), run by Init: the ADDANI and ADDPIC nodes */
 	void addRoamingObjects();
 	/** CScene::SetupRoamingObjects (1221D0): the ADDANI and ADDPIC nodes, or the stored parameters */
@@ -108,8 +111,9 @@ class Scene : public Background {
 	void removeRoamingObjectAnyCopies(uint id);
 	uint loadMovement(int aniId, int movementId);
 	uint unloadMovement(int aniId, int movementId);
-	uint loadAdditional();
-	uint unloadAdditional();
+	/** CScene::LoadAdditonal (11F484) and UnloadAdditonal (11F496), vtable slots 54 and 55 */
+	virtual uint loadAdditional();
+	virtual uint unloadAdditional();
 	Common::Array<Entrance> _entrances;
 	int16 _heroId = 0;
 	/** CScene +388: the hero, found at Init (own animations, then the roaming map) */
@@ -123,6 +127,8 @@ class Scene : public Background {
 	Common::ScopedPtr<PhysListener> _physListener;
 	/** XML SELECTION, owned (stubs, sceneobjects.h) */
 	Common::Array<Selection *> _selections;
+	/** CScene +188 (201509): the grid objects by id | copy << 16, owned; not in the picture list */
+	Common::Array<GridObject *> _gridObjects;
 	/** XML MOTIONCONTROLLER (CScene+68, stub) */
 	Common::ScopedPtr<Motion8Controller> _motion8Controller;
 	/** XML ZCONTROLLER (CScene+72) */
@@ -164,10 +170,17 @@ class Scene : public Background {
 	float _textOnCursorOfsY = 0.0f;
 	/** CScene +392 (GetCurrentEntranceId): the entrance the scene was shown through, 0 if none */
 	int _currentEntranceId = 0;
+	/** CScene +304 (>= 201509): the "entrance" attribute of SCENE, taken by SetCurrentEntranceId(0) */
+	int _defaultEntranceId = 0;
+	/** CScene::SetCurrentEntranceId (11F6E0) */
+	void setCurrentEntranceId(uint id);
 	/** CScene +308 (IsSoundPaused): PopScene does not resume the sounds of a scene with this set */
 	bool _soundPaused = false;
 	bool isSoundPaused() const { return _soundPaused; }
 	void setSoundPause(bool paused) { _soundPaused = paused; }
+	/** CScene::OnResetRender (11F784) and OnLostDevice (11F790): the controller's slots */
+	void onResetRender();
+	void onLostDevice();
 	/** CScene::Suspend (11FF76), Resume (120E84) */
 	void suspend();
 	void resume();
@@ -180,11 +193,13 @@ class Scene : public Background {
 	void onStopQueue();
 	/** CScene::IsEntranceQueue (11FFCC): the queue is the one of an entrance of the scene */
 	bool isEntranceQueue(uint32 queueId) const;
+	/** CScene::Entrance (1225FA): runs the queue of the entrance of the scene (+392) */
+	void entrance();
 	/** CScene +340: id of the last started queue; +5 is GObject::_snapshotTaken */
 	int _runningQueueId = -1;
 	/** CScene::OnShow (12129C) / OnHide (121C12) */
-	void onShow() override;
-	void onHide() override;
+	virtual void onShow();
+	virtual void onHide();
 	/** the +5 branch of OnShow and OnHide */
 	void loadSnapshots();
 	/** CScene::OnMouseLKeyDown ...: controller (Top), GUI, controller */
@@ -211,7 +226,6 @@ class Scene : public Background {
 	bool isTalked(uint partId) const;
 	uint getCurTalkId() const;
 	DialogPart *findDialogPart(uint partId) const;
-	void (*_guiEventHandler)(Scene &, const Common::String &, const Common::String &) = nullptr;
 	void onGuiEvent(const Common::String &id, const Common::String &event);
 	// CScene +212: the XML queues, owned. From >= 201509 they run in place and Update polls them;
 	// the queues of SC_COMMON are copied in by CFPController::OnSceneInit (shared before 201509)
@@ -270,7 +284,7 @@ class Scene : public Background {
 	void init();
 	virtual void render(bool clear = true);
 	void renderMiddleLayer();
-	void renderShown(GameObject *object);
+	void renderShown(VisibleObject *object);
 	/** CScene::RenderDbg: outlines, enabled with --debugflags=bounds */
 	void renderDebug();
 	void drawContent(int minPri, int maxPri, bool drawBG);
@@ -330,7 +344,7 @@ class Scene : public Background {
 	/** CScene::IsQueuesProcessed (11FB98): copies of the template queues run in the global list */
 	bool isQueuesProcessed(bool ignoreInterruptState3) const;
 	/** the order of CScene::RepopulateRenderables (123688), without selections and grids */
-	void getRenderables(Common::Array<GameObject *> &result) const;
+	void getRenderables(Common::Array<VisibleObject *> &result) const;
 	/** CScene::IsAnyoneMoves (11FD24) */
 	bool isAnyoneMoves() const;
 	MessageQueue *getMessageQueueByName(const Common::String &name);
@@ -353,6 +367,7 @@ class Scene : public Background {
 	void addGameObject(PictureObject *picture);
 	void addGameObject(AniObject *ani);
 	void addGameObject(Selection *selection);
+	void addGameObject(GridObject *grid);
 	void addGameObject(MessageQueue *queue);
 	void addGameObject(Entrance &entrance);
 	uint _objectOrder = 0;
@@ -363,27 +378,33 @@ class Scene : public Background {
 	PictureObject *getFirstPictureObject() const;
 	PictureObject *getNextPictureObject(const PictureObject *picture) const;
 	/** CScene::FindVisibleObject: a picture, selection or animation by id and copy id */
-	GameObject *findVisibleObject(int objectId, int copyId);
+	VisibleObject *findVisibleObject(int objectId, int copyId);
 	/** CScene::FindVisibleObjectAnyCopy (11F7EC): the first object of the id, whatever the copy */
-	GameObject *findVisibleObjectAnyCopy(int objectId);
+	VisibleObject *findVisibleObjectAnyCopy(int objectId);
+	/** CScene::FindGridObject (1220DC): the grid, else the object of the visible map */
+	VisibleObject *findGridObject(int objectId, int copyId);
 	PictureObject *getPictureObjectByName(const Common::String &name, int keyCode);
 	void removePicture(PictureObject *obj);
+	/** CScene::RemoveSelection (122D88): out of the map and the render list, the object stays */
+	void removeSelection(Selection *obj);
 	void addPicture(PictureObject *picture);
 	void preloadMovements(GameVar *var);
 
 	/** CScene::GetVisObjsVHitInteract (122A9C): hit objects without flag 8, lowest z first */
-	void getVisObjsVHitInteract(Common::Array<GameObject *> &result, float x, float y);
+	void getVisObjsVHitInteract(Common::Array<VisibleObject *> &result, float x, float y);
 	/** CScene::GetVisObjVHitInteract (11FE6C): the first of them */
-	GameObject *getVisObjVHitInteract(int x, int y);
-	/** CScene::GetVisObjVHit (11FDE0) */
-	GameObject *getVisObjVHit(float x, float y);
+	VisibleObject *getVisObjVHitInteract(int x, int y);
+	/** CScene::GetVisObjVHit (11FDE0): int points; the hit mask a4 is read by no Hit */
+	VisibleObject *getVisObjVHit(int x, int y);
 	/** CScene::FindAniObject (11F8A8): the hit object of the lowest z, no flag test */
-	GameObject *findAniObjectAt(float x, float y);
+	VisibleObject *findAniObjectAt(float x, float y);
+	/** CScene::FindPictureObject (11F94C): the hit object of the lowest z, no flag test */
+	VisibleObject *findPictureObjectAt(float x, float y);
 	AniObject *findAniObjectAtPos(int x, int y);
 	PictureObject *findPictureObjectAtPos(int x, int y);
 	int getPictureObjectIdAtPos(int x, int y);
 	/** The object under a point: the animation unless a picture is in front of it */
-	GameObject *findGameObjectAtPos(int x, int y);
+	VisibleObject *findGameObjectAtPos(int x, int y);
 
 	void initObjectCursors(const char *name);
 

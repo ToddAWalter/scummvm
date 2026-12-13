@@ -34,6 +34,7 @@
 #include "ngi/messages.h"
 #include "ngi/scene.h"
 #include "ngi/statics.h"
+#include "ngi/xmlwriter.h"
 #include "ngi/behavior.h"
 #include "ngi/fullpipe/mobile/achievements.h"
 #include "ngi/fullpipe/constants.h"
@@ -67,6 +68,13 @@ Scene *sceneBelow() {
 
 // CTutorialController::CTutorialController
 TutorialController::TutorialController(int sceneId) : ISceneController(sceneId) {
+}
+
+// CTutorialController::GetXmlData (1A2968)
+void TutorialController::getXmlData(Common::String &text) {
+	xmlOpenNodeWithAttr(text, "SC_TUTORIAL");
+	xmlSerializeInt(text, "step", _step);
+	xmlCloseNodeWithAttr(text);
 }
 
 // CTutorialController::SetXmlData (1A2950) and CleanXml (1A28E0)
@@ -131,7 +139,7 @@ void TutorialController::unloadLayout() {
 }
 
 // CTutorialController::SetTransmitCoord (1A2F00)
-void TutorialController::setTransmitCoord(float x, float y, GameObject *object) {
+void TutorialController::setTransmitCoord(float x, float y, VisibleObject *object) {
 	_transmitX = x;
 	_transmitY = y;
 	_transmitObject = object;
@@ -169,7 +177,7 @@ bool TutorialController::mouseActionsZone(float x, float y, int action, const Co
 // CTutorialController::MouseActions (1A39D0): touch on the object below; finger up finishes
 bool TutorialController::mouseActions(float x, float y, int action, uint pictureId) {
 	Scene *scene = g_ngi->getSceneInStack(0);
-	GameObject *object = scene->findVisibleObject(pictureId, 0);
+	VisibleObject *object = scene->findVisibleObject(pictureId, 0);
 	if (!object)
 		return false;
 	const bool hit = object->_objtype == kObjTypePictureObject ? static_cast<PictureObject *>(object)->hit(x + scene->_x, y + scene->_y) :
@@ -192,8 +200,9 @@ void TutorialController::setNotebookItemsActivity() {
 		if (scene->_sceneId == SC_NOTEBOOK) {
 			if (AniObject *mark = scene->findAniObjectById(ANI_MARK_CATALOG, 0))
 				mark->_flags &= ~4;
-			g_ngi->_notebook->showGiveButtonHint(false);
-			g_ngi->_notebook->clearHints();
+			Notebook *notebook = static_cast<Notebook *>(scene->_controller.get());
+			notebook->showGiveButtonHint(false);
+			notebook->clearHints();
 		}
 	}
 }
@@ -217,12 +226,12 @@ void TutorialController::setExitManagerActivity() {
 	for (uint i = 0; i < exits.getNumExits(); i++) {
 		const int sceneId = exits.getExitNum(i)->getSceneId();
 		if (sceneId == SC_1 || sceneId == SC_2 || sceneId == SC_3)
-			exits.getExitNum(i)->setState(0);
+			exits.getExitNum(i)->setState(kExitHidden);
 	}
 	if (tutorial->_id == "TUTORIAL_USE_TRANSITION")
-		exits.setExitState(PIC_SC1_RTRUBA, 1);
+		exits.setExitState(PIC_SC1_RTRUBA, kExitShown);
 	else if (tutorial->_id == "TUTORIAL_USE_LADDER")
-		exits.setExitState(PIC_SC3_LADDER, 1);
+		exits.setExitState(PIC_SC3_LADDER, kExitShown);
 }
 
 // CTutorialController::ResetExitManagerActivity (1A4140)
@@ -233,7 +242,7 @@ void TutorialController::resetExitManagerActivity() {
 	for (uint i = 0; i < exits.getNumExits(); i++) {
 		const int sceneId = exits.getExitNum(i)->getSceneId();
 		if (sceneId == SC_1 || sceneId == SC_2 || sceneId == SC_3)
-			exits.getExitNum(i)->setState(1);
+			exits.getExitNum(i)->setState(kExitShown);
 	}
 }
 
@@ -254,7 +263,7 @@ void TutorialController::setInventoryItemsActivity() {
 			inventoryButton("PIC_INV_TASK")->deactivate();
 		}
 	}
-	g_ngi->_exitManager->setExitState(PIC_SC1_RTRUBA, 0);
+	g_ngi->_exitManager->setExitState(PIC_SC1_RTRUBA, kExitHidden);
 }
 
 // CTutorialController::ResetInventoryItemsActivity (1A45FC)
@@ -369,7 +378,7 @@ void TutorialController::checkArrowPos() {
 	for (uint i = 0; i < _arrows.size(); i++) {
 		const TutorialArrow &arrow = tutorial->getArrowData(i);
 		if (arrow.shown && arrow.sceneId == scene->_sceneId) {
-			GameObject *object = scene->findVisibleObject(arrow.objectId, 0);
+			VisibleObject *object = scene->findVisibleObject(arrow.objectId, 0);
 			_arrows[i]->setPositionF((object->getPositionF().x - scene->_x) + arrow.offsetX, (object->getPositionF().y - scene->_y) + arrow.offsetY);
 		}
 	}
@@ -697,7 +706,7 @@ bool TutorialController::passMouseActions(float x, float y, int action) {
 	} else if (id == "TUTORIAL_SEE_COMPLETE_TASK") {
 		// the bookmarks of the notebook, the scene over the one of the game
 		ISceneController *notebook = g_ngi->getSceneInStack(1)->_controller.get();
-		if (notebook && static_cast<Notebook *>(notebook)->isBookMarksHit(Common::Point((int)x, (int)y))) {
+		if (notebook && static_cast<Notebook *>(notebook)->isBookMarksHit(x, y)) {
 			if (action == 3)
 				finish();
 			pass = true;
@@ -724,7 +733,7 @@ bool TutorialController::passMouseActions(float x, float y, int action) {
 			pass = true;
 		}
 	} else if (id == "EXTRA_TUTORIAL_SEE_LIFT") {
-		GameObject *lift = g_ngi->getSceneInStack(0)->findVisibleObject(GD_SC38_LIFT, 0);
+		VisibleObject *lift = g_ngi->getSceneInStack(0)->findVisibleObject(GD_SC38_LIFT, 0);
 		if (lift && static_cast<PictureObject *>(lift)->hit(x, y)) {
 			if (action == 3) {
 				finish();

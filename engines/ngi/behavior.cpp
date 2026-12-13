@@ -726,7 +726,7 @@ bool BehaviorController::update(uint32 elapsed) {
 			continue;
 		}
 
-		if (beh._ani->currStatics()->_staticsId == beh._staticsId) {
+		if (beh._ani->currStatics()->_id == beh._staticsId) {
 			beh._counter++;
 			if (beh._counter >= beh._counterMax) {
 				if (beh._subIndex >= 0 && !(beh._flags & 1) && beh._ani->_messageQueueId <= 0) {
@@ -735,7 +735,7 @@ bool BehaviorController::update(uint32 elapsed) {
 				}
 			}
 		} else {
-			beh._staticsId = beh._ani->currStatics()->_staticsId;
+			beh._staticsId = beh._ani->currStatics()->_id;
 			beh._counter = 0;
 			beh._subIndex = -1;
 
@@ -805,7 +805,7 @@ void BehaviorController::updateStaticAniBehavior(AniObject &ani, int delay, cons
 	if (mq) {
 		mq->setObjectCopy(-1, ani._copyId);
 		if (!mq->run(&ani)) {
-			g_ngi->_globalMessageQueueList->deleteQueueById(mq->_id);
+			g_ngi->_globalMessageQueueList->deleteQueueById(mq->_listId);
 		}
 	}
 }
@@ -999,7 +999,7 @@ BehaviorAnim::BehaviorAnim(GameVar *var, Scene *sc, AniObject *ani, int *minDela
 
 	Statics *st = ani->getStaticsByName(var->_varName);
 	if (st)
-		_staticsId = st->_staticsId;
+		_staticsId = st->_id;
 
 	int movesCount = var->getSubVarsCount();
 	if (movesCount) {
@@ -1024,7 +1024,7 @@ BehaviorAnim::BehaviorAnim(GameVar *var, Scene *sc, AniObject *ani, int *minDela
 BehaviorMove::BehaviorMove(GameVar *subvar, Scene *sc, int *delay) {
 	_messageQueue = sc->getMessageQueueByName(subvar->_varName);
 	if (_messageQueue)
-		_queueId = _messageQueue->_queueId;
+		_queueId = _messageQueue->_id;
 
 	GameVar *vart = subvar->getSubVarByName("dwDelay");
 	if (vart)

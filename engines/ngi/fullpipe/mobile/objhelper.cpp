@@ -58,8 +58,8 @@ void addAniCopy(Scene *scene, AniObject *ani) {
 	scene->addAni(ani, false);
 }
 
-// CScene::FindVisibleObjectAllCopy (1235B0): pictures, selections, animations with the id
-void findVisibleObjectAllCopy(Scene *scene, int objectId, Common::Array<GameObject *> &result) {
+// CScene::FindVisibleObjectAllCopy (1235B0): pictures, selections, animations, grids with the id
+void findVisibleObjectAllCopy(Scene *scene, int objectId, Common::Array<VisibleObject *> &result) {
 	for (PictureObject *picture : scene->_pictureObjects) {
 		if (picture->_id == objectId)
 			result.push_back(picture);
@@ -73,7 +73,11 @@ void findVisibleObjectAllCopy(Scene *scene, int objectId, Common::Array<GameObje
 			result.push_back(ani);
 	}
 	// the roaming map is walked last (the ones the scene owns are listed already)
-	for (GameObject *object : scene->_roamingObjects) {
+	for (GridObject *grid : scene->_gridObjects) {
+		if (grid->_id == objectId)
+			result.push_back(grid);
+	}
+	for (VisibleObject *object : scene->_roamingObjects) {
 		if (object->_id == objectId && Common::find(result.begin(), result.end(), object) == result.end())
 			result.push_back(object);
 	}
@@ -463,7 +467,7 @@ void ObjHelperHint::init(const char *path) {
 	for (uint i = 0; i < root.childCount(); i++) {
 		const Common::String name = root[i].name();
 		if (name == "OBJ") {
-			Item item;
+			ObjHelperHintItem item;
 			item.objectId = g_ngi->_gameProject->_objectIds.find(root[i].attrStr("id", ""));
 			item.command = root[i].attrInt("cmd", 14);
 			_items.push_back(item);
@@ -474,7 +478,7 @@ void ObjHelperHint::init(const char *path) {
 
 // CObjHelperHint::CheckHintable (1603D4)
 bool ObjHelperHint::checkHintable(Interact *interaction) {
-	for (const Item &item : _items) {
+	for (const ObjHelperHintItem &item : _items) {
 		if (interaction->_objectId == item.objectId) {
 			const int kind = commandKind(item.command);
 			if (interaction->_messageQueue && interaction->_messageQueue->isCommand(kind, false))
@@ -491,15 +495,15 @@ void ObjHelperHint::initAniObjs(Scene *scene) {
 	for (Interact *interaction : interactions) {
 		if (!checkHintable(interaction))
 			continue;
-		GameObject *object = interaction->getObject();
+		VisibleObject *object = interaction->getObject();
 		if (!object)
 			continue;
-		Common::Array<GameObject *> targets;
+		Common::Array<VisibleObject *> targets;
 		findVisibleObjectAllCopy(scene, object->_id, targets);
-		for (GameObject *target : targets) {
-			// ordered by object address; one already in the map keeps its glow (the original loses it)
+		for (VisibleObject *target : targets) {
+			// the original orders by object address (D890: creation number); one already in the map keeps its glow
 			uint pos = 0;
-			while (pos < _aniObjs.size() && reinterpret_cast<uintptr>(_aniObjs[pos].object) < reinterpret_cast<uintptr>(target))
+			while (pos < _aniObjs.size() && _aniObjs[pos].object->_serial < target->_serial)
 				pos++;
 			if (pos < _aniObjs.size() && _aniObjs[pos].object == target)
 				continue;

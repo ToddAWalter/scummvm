@@ -121,7 +121,7 @@ void LiftController::onHide() {
 	_buttons.clear();
 	_selected = nullptr;
 	_time = 0;
-	g_ngi->_inventory->setItemsState(0);
+	g_ngi->_inventory->setItemsState(kInvStateNormal);
 	if (g_ngi->getSceneInStack(0)->_sceneId == SC_3)
 		g_ngi->_hintManager->hideHint(g_ngi->getSceneInStack(0));
 }
@@ -146,12 +146,12 @@ void LiftController::onUpdate(uint32 elapsed) {
 
 // CLiftController::OnMouseLKeyUp: an enabled big button is lit, a tap anywhere else closes the view
 bool LiftController::onMouseLKeyUp(uint32 id, float x, float y) {
-	GameObject *object = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *object = g_ngi->_inputController->getInteractHitObject();
 	AniObject *hit = object && object->_id == kAniLiftButtonBig ? static_cast<AniObject *>(object) : nullptr;
-	if (hit && hit->currStatics() && isStaticsNormal(hit->currStatics()->_staticsId, true)) {
+	if (hit && hit->currStatics() && isStaticsNormal(hit->currStatics()->_id, true)) {
 		_selected = hit;
 		g_ngi->playSound(SND_CMN_032, 0); // CSoundManager::Play(0xDBD)
-		_selected->setStatic(getStaticsHilite(_selected->currStatics()->_staticsId, true));
+		_selected->setStatic(getStaticsHilite(_selected->currStatics()->_id, true));
 	} else {
 		g_ngi->popScene();
 	}
@@ -160,7 +160,7 @@ bool LiftController::onMouseLKeyUp(uint32 id, float x, float y) {
 
 // CLiftController::GetCursorType (153EE4): the hand over an enabled big button
 int LiftController::getCursorType(float x, float y) {
-	GameObject *object = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *object = g_ngi->_inputController->getInteractHitObject();
 	if (!object || object->_objtype != kObjTypeStaticANIObject || object->_id != kAniLiftButtonBig)
 		return 0;
 	return isStaticsNormal(static_cast<AniObject *>(object)->getStaticsId(), true);

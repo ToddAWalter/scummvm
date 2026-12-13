@@ -546,6 +546,8 @@ Common::Error NGIEngine::startXmlGame() {
 }
 
 Common::Error NGIEngine::run() {
+	if (determinismActive())
+		determinismSeed();
 	// CGame::Destroy (FD124) clears +100 when the game ends
 	struct RunningFlag {
 		bool &_flag;
@@ -619,6 +621,8 @@ Common::Error NGIEngine::run() {
 	byte brightness = 255;
 	if (usesXMLProject() && !shouldQuit()) {
 		_currentScene->render();
+		if (DebugMan.isDebugChannelEnabled(kDebugBounds))
+			_currentScene->renderDebug();
 		_system->copyRectToScreen(_backgroundSurface.getPixels(), _backgroundSurface.pitch, 0, 0, _backgroundSurface.w, height);
 		_system->updateScreen();
 		debugC(1, kDebugDrawing, "Presented first Full Pipe frame for scene %d", _currentScene->_sceneId);
@@ -742,6 +746,8 @@ Common::Error NGIEngine::run() {
 	frameTimesEnd();
 
 	if (usesXMLProject()) {
+		if (_gameVersion >= 201509)
+			destroyGame();
 		deleteModalObject();
 		clearMessages();
 		clearGlobalMessageQueueList();
@@ -947,6 +953,51 @@ void NGIEngine::freeGameLoader() {
 	_loaderScene = nullptr;
 }
 
+// CGame::OnHide (FC16C); +112 is the settings, +8 of them the current profile
+void NGIEngine::onHide() {
+	if (_settings && _settings->_player != -1) {
+		for (uint i = 0; i < _sceneStack.size(); i++)
+			_sceneStack[i]->onHide();
+	}
+	_sceneStack.clear();
+}
+
+// CGame::Destroy (FD124); fader, render and sounds are members here and go with the engine
+void NGIEngine::destroyGame() {
+	_gameRunning = false;
+	onHide();
+	if (_preloadManager)
+		_preloadManager->unloadAll();
+	_moviePlayer.reset();
+	if (_gameProject) {
+		// the scenes of the list +56, last one first; the map +32 only forgets them
+		for (SceneTagList::iterator tag = _gameProject->_sceneTagList->end(); tag != _gameProject->_sceneTagList->begin();) {
+			--tag;
+			delete tag->_scene;
+			tag->_scene = nullptr;
+		}
+	}
+	delete _inventory;
+	_inventory = nullptr;
+	_waitScreen.reset();
+	_splashScreen.reset();
+	_dialogController.reset();
+	_textContainer.reset();
+	_debugger.reset();
+	_preloadManager.reset();
+	_fontList.clear();
+	_fonts.clear();
+	if (_gameLoader) {
+		delete _gameLoader->_interactionController;
+		_gameLoader->_interactionController = nullptr;
+		delete _gameLoader->_inputController;
+		_gameLoader->_inputController = nullptr;
+	}
+	_physRegistrator.reset();
+	_physMaterials.reset();
+	_messageQueueBuilder.reset();
+}
+
 void NGIEngine::cleanup() {
 	//cleanRecorder();
 	clearMessageHandlers();
@@ -1012,6 +1063,8 @@ void NGIEngine::renderObject() {
 			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, _frameBrightness);
 	} else if (_currentScene) {
 		_currentScene->render();
+		if (DebugMan.isDebugChannelEnabled(kDebugBounds))
+			_currentScene->renderDebug();
 		// the scene says whether the inventory is drawn (not in the intro)
 		if (isInventoryRendered())
 			_inventory->render();
@@ -1034,8 +1087,10 @@ void NGIEngine::drawFrame(byte brightness) {
 
 Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool redraw) {
 	const bool timedUpdates = _gameVersion >= 201509;
-	_mouseVirtX = _mouseScreenPos.x + _sceneRect.left;
-	_mouseVirtY = _mouseScreenPos.y + _sceneRect.top;
+	if (!timedUpdates) {
+		_mouseVirtX = _mouseScreenPos.x + _sceneRect.left;
+		_mouseVirtY = _mouseScreenPos.y + _sceneRect.top;
+	}
 
 	// CGame::Update (FE5C4): every call draws and presents first, then UpdateContent runs;
 	// redraw is false for the extra updates of --debugflags=fast: they draw only when the update asks
@@ -1111,6 +1166,8 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 			drawFrame(brightness);
 	} else if (_currentScene && renderScene) {
 		_currentScene->render();
+		if (DebugMan.isDebugChannelEnabled(kDebugBounds))
+			_currentScene->renderDebug();
 		// CGame::Render: the scene says whether the inventory is drawn (not in the intro)
 		if (usesXMLProject() ? isInventoryRendered() : _inventoryScene != nullptr) {
 			if (usesXMLProject())
@@ -1208,8 +1265,8 @@ void NGIEngine::disableSaves(Command *ex) {
 
 		if (_globalMessageQueueList->size() && (*_globalMessageQueueList)[0] != 0) {
 			for (uint i = 0; i < _globalMessageQueueList->size(); i++) {
-				if ((*_globalMessageQueueList)[i]->_flags & 1)
-					if ((*_globalMessageQueueList)[i]->_id != ex->_parId && !(*_globalMessageQueueList)[i]->_isFinished)
+				if ((*_globalMessageQueueList)[i]->_objectFlags & 1)
+					if ((*_globalMessageQueueList)[i]->_listId != ex->_parId && !(*_globalMessageQueueList)[i]->_isFinished)
 						return;
 			}
 		}

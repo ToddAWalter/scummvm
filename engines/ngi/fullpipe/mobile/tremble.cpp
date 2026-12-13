@@ -45,7 +45,7 @@ const int kExcludedObjects[] = { 1588, 1265, 1038 };
 } // End of anonymous namespace
 
 // CTrembleItem::CTrembleItem (1A1BEC): the effect joins the scene at the bottom of the stack
-TrembleItem::TrembleItem(GameObject *object, AniObject *effect, Vector2 offset) :
+TrembleItem::TrembleItem(VisibleObject *object, AniObject *effect, Vector2 offset) :
 		_object(object), _effect(effect), _offsetX(offset.x), _offsetY(offset.y) {
 	g_ngi->getSceneInStack(0)->addAni(_effect, false);
 }
@@ -99,6 +99,10 @@ Tremble::~Tremble() {
 		item->detach();
 		delete item;
 	}
+	for (TrembleItem *item : _forgotten) {
+		item->detach();
+		delete item;
+	}
 }
 
 // CTremble::CTremble (1A25B4): the tremble.xml part
@@ -131,7 +135,7 @@ bool Tremble::init(const Common::Path &path, const ObjectIdList &ids) {
 	return true;
 }
 
-TrembleItem *Tremble::findItem(GameObject *object) const {
+TrembleItem *Tremble::findItem(VisibleObject *object) const {
 	for (TrembleItem *item : _items) {
 		if (item->_object == object)
 			return item;
@@ -140,7 +144,7 @@ TrembleItem *Tremble::findItem(GameObject *object) const {
 }
 
 // CTremble::AddItem
-TrembleItem *Tremble::addItem(GameObject *object) {
+TrembleItem *Tremble::addItem(VisibleObject *object) {
 	Scene *common = g_ngi->findScene(SC_COMMON);
 	AniObject *source = common ? common->findAniObjectById(kAniTrembleEffect, 0) : nullptr;
 	if (!source) {
@@ -196,7 +200,7 @@ bool Tremble::checkInteraction(Interact *interaction) const {
 	if (interaction->_cursorObjectId == 0 && interaction->_messageQueue)
 		result = interaction->_messageQueue->getCommandNumByType(kCmdAddInvItem) != -1;
 
-	const GameObject *object = interaction->getObject();
+	const VisibleObject *object = interaction->getObject();
 	const int id = object ? object->_id : 0;
 	for (int excluded : kExcludedObjects) {
 		if (id == excluded)
@@ -213,7 +217,7 @@ bool Tremble::checkInteraction(Interact *interaction) const {
 }
 
 // CTremble::CheckObject
-bool Tremble::checkObject(GameObject *object, int sceneId) const {
+bool Tremble::checkObject(VisibleObject *object, int sceneId) const {
 	bool visible = false;
 	if (object->_flags & 4) {
 		for (uint16 listed : _visibleObjects) {
@@ -252,13 +256,13 @@ void Tremble::repopulateItems() {
 	}
 
 	for (Interact *interaction : _interactions) {
-		GameObject *object = interaction->getObject();
+		VisibleObject *object = interaction->getObject();
 		if (object && checkInteraction(interaction) && !findItem(object))
 			addItem(object);
 	}
 
-	const Common::Array<GameObject *> objects = scene->_renderables;
-	for (GameObject *object : objects) {
+	const Common::Array<VisibleObject *> objects = scene->_renderables;
+	for (VisibleObject *object : objects) {
 		if (checkObject(object, scene->_sceneId) && !findItem(object))
 			addItem(object);
 	}
@@ -281,6 +285,15 @@ void Tremble::onHide() {
 		delete item;
 	_items.clear();
 	_current = -1;
+	_interactions.clear();
+}
+
+// CTremble::CleanXml (1A1D10): the map is emptied without freeing the items, +8 is cleared
+void Tremble::cleanXml() {
+	for (TrembleItem *item : _items)
+		_forgotten.push_back(item);
+	_items.clear();
+	_current = -1; // the original keeps the iterator (+152) of the freed nodes
 	_interactions.clear();
 }
 

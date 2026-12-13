@@ -35,6 +35,7 @@
 #include "ngi/fullpipe/constants.h"
 #include "ngi/fullpipe/mobile/exitmanager.h"
 #include "ngi/fullpipe/mobile/help.h"
+#include "ngi/fullpipe/mobile/settings.h"
 #include "ngi/fullpipe/mobile/inventorycontroller.h"
 #include "ngi/fullpipe/lift.h"
 #include "ngi/fullpipe/objectnames.h"
@@ -56,8 +57,7 @@ void Sc01Controller::cleanXml() {
 
 // CSc01Controller::CreateLadder (162510): no caller; the original does not delete the ladder either
 void Sc01Controller::createLadder() {
-	_ladder = new MctlLadder();
-	_ladder->_scene = _scene;
+	_ladder = new MctlLadder(_scene);
 	_ladder->_x = 543;
 	_ladder->_y = 442;
 	_ladder->_z = 10;
@@ -86,8 +86,8 @@ void Sc01Controller::onShow() {
 	if (controllerRunsSceneLogic()) {
 		g_ngi->_help->setChapter(1);
 		g_ngi->_chapterManager->setActiveChapter(1);
-		// the byte +13 of the CBaseSettings of CGame (+112) is cleared when it is set
-		warning("STUB/untested: CSc01Controller::OnShow: the byte +13 of CBaseSettings is not ported (the settings are not ported)");
+		if (g_ngi->settings()._firstRun)
+			g_ngi->settings()._firstRun = false;
 		if (!g_ngi->_taskManager->isSceneVisited(_scene->_sceneId)) {
 			g_ngi->_chapterManager->showChapterDialog("CHAPTER_1", true);
 			g_ngi->_taskManager->activateTask("FIND_BOOT_SC4");
@@ -138,7 +138,7 @@ void Sc01Controller::onGuiEvent(const Common::String &id, const Common::String &
 	for (uint i = 0; i < g_ngi->_exitManager->getNumExits(); i++) {
 		Exit *exit = g_ngi->_exitManager->getExitNum(i);
 		if (exit->getSceneId() == SC_1 || exit->getSceneId() == SC_3)
-			exit->setState(1);
+			exit->setState(kExitShown);
 	}
 }
 
@@ -220,7 +220,7 @@ void Sc01Controller::onMessage(const Common::String &message, const Common::Stri
 		for (uint i = 0; i < g_ngi->_exitManager->getNumExits(); i++) {
 			Exit *exit = g_ngi->_exitManager->getExitNum(i);
 			if (exit->getSceneId() == _scene->_sceneId)
-				exit->setState(0);
+				exit->setState(kExitHidden);
 		}
 		g_ngi->_inventory->_guiManager->getElement("BTN_SKIP")->showAndActivate();
 		return;

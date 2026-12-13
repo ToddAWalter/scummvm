@@ -37,6 +37,7 @@
 #include "ngi/sound.h"
 #include "ngi/statics.h"
 #include "ngi/scene.h"
+#include "ngi/fullpipe/mobile/platformservices.h"
 #include "ngi/fullpipe/mobile/settings.h"
 #include "ngi/fullpipe/mobile/achievements.h"
 #include "ngi/fullpipe/mobile/arcadeinterface.h"
@@ -73,11 +74,6 @@ static int findId(const Common::String &name) {
 	return id;
 }
 
-static bool boolArg(const Command *cmd, const char *name) {
-	const Common::String value = cmd->_args.getValOrDefault(name);
-	return value == "1" || value.equalsIgnoreCase("true");
-}
-
 // CFPController::ExecCmdLogic (149500)
 void FPController::execCmdLogic(Command *cmd, MessageQueue *queue) {
 	g_ngi->setState(cmd->getParamString("title", ""), cmd->getParamInt("state", 0));
@@ -112,49 +108,62 @@ void FPController::executeUserCmd(Command *cmd, MessageQueue *queue) {
 	} else if (type == "SET_SCROLL") {
 		execCmdScroll(cmd);
 	} else if (type == "SET_EXIT_STATE") {
-		const int id = findId(cmd->_args.getValOrDefault("picId"));
-		if (id)
-			g_ngi->_exitManager->setExitState(id, atoi(cmd->_args.getValOrDefault("state").c_str()));
+		g_ngi->_exitManager->setExitState(findId(cmd->getParamString("picId", "")), static_cast<ExitState>(cmd->getParamInt("state", kExitHidden)));
 	} else if (type == "EXIT_ROTATE") {
-		g_ngi->_exitManager->rotateArrow(findId(cmd->_args.getValOrDefault("picId")), cmd->_args.getValOrDefault("where"));
+		g_ngi->_exitManager->rotateArrow(findId(cmd->getParamString("picId", "")), cmd->getParamString("where", ""));
 	} else if (type == "EXIT_RESET_INTERSECT") {
-		g_ngi->_exitManager->resetExitIntersect(findId(cmd->_args.getValOrDefault("picId")), boolArg(cmd, "intersect"));
+		g_ngi->_exitManager->resetExitIntersect(findId(cmd->getParamString("picId", "")), cmd->getParamBool("intersect", false));
 	} else if (type == "TASK_ACTIVATE") {
-		const Common::String taskId = cmd->_args.getValOrDefault("taskId");
-		if (g_ngi->_taskManager && !(boolArg(cmd, "check_closed") && g_ngi->_taskManager->isTaskClosed(taskId)))
+		const bool checkClosed = cmd->getParamBool("check_closed", false);
+		const Common::String taskId = cmd->getParamString("taskId", "");
+		if (!(checkClosed && g_ngi->_taskManager->isTaskClosed(taskId)))
 			g_ngi->_taskManager->activateTask(taskId);
 	} else if (type == "TASK_DEACTIVATE") {
-		if (g_ngi->_taskManager)
-			g_ngi->_taskManager->deactivateTask(cmd->_args.getValOrDefault("taskId"));
+		g_ngi->_taskManager->deactivateTask(cmd->getParamString("taskId", ""));
 	} else if (type == "ADD_ACHIEVEMENT_ACTIVITY") {
 		// CAchievementsManager::AddActivatingCounter
-		g_ngi->_achievementsManager->addActivatingCounter(cmd->_args.getValOrDefault("achievementId"), atoi(cmd->_args.getValOrDefault("procent").c_str()),
-			cmd->_args.getValOrDefault("item", "UNDEF"));
+		g_ngi->_achievementsManager->addActivatingCounter(cmd->getParamString("achievementId", ""), cmd->getParamInt("procent", 0),
+			cmd->getParamString("item", "UNDEF"));
 	} else if (type == "GO_MCTL") {
 		execCmdMctl(cmd, queue);
 	} else if (type == "MOUSE") {
 		execCmdMouse(cmd, queue);
 	} else if (type == "CATALOG") {
-		const Common::String persId = cmd->_args.getValOrDefault("persId");
+		Notebook *notebook = static_cast<Notebook *>(g_ngi->findScene(SC_NOTEBOOK)->_controller.get());
+		const Common::String persId = cmd->getParamString("persId", "");
 		CatalogManager *catalog = g_ngi->_catalogManager.get();
 		CatalogItem *item = catalog->findElement(persId);
-		if (item && g_ngi->_notebook->_page != Notebook::kPageCatalog) {
-			g_ngi->_notebook->updateBuyPage(Notebook::kPageCatalog);
+		if (item && notebook->_page != Notebook::kPageCatalog) {
+			notebook->updateBuyPage(Notebook::kPageCatalog);
 			item->unlock();
 			catalog->setOpenedByCommand(true);
 			catalog->sortItem();
 			catalog->showPage(persId);
 		}
 	} else if (type == "ENABLE_CHARACTER") {
-		if (CatalogItem *item = g_ngi->_catalogManager->findElement(cmd->_args.getValOrDefault("persId")))
+		if (CatalogItem *item = g_ngi->_catalogManager->findElement(cmd->getParamString("persId", "")))
 			item->unlock();
-	} else if (type == "SET_CENTER" || type == "TUTORIAL_ACTIVATE" || type == "SHOW_CHAPTER_DIALOG" ||
-			type == "HINT_ENABLE" || type == "SHOW_REVIEW") {
-		// handled by CFPController::ExecuteUserCmd, waiting for their subsystems
-		static Common::HashMap<Common::String, bool> reported;
-		if (!reported.contains(type)) {
-			reported[type] = true;
-			warning("STUB/untested: Android user command %s is not implemented yet", type.c_str());
+	} else if (type == "SET_CENTER") {
+		// CFPController::ExecCmdCenter (148E4C)
+		if (VisibleObject *object = _scene->findVisibleObject(cmd->getParamInt("aniId", 0), cmd->getParamInt("copy", 0))) {
+			const Vector2 center = object->getCenterF();
+			const float x = cmd->getParamFloat("x", center.x);
+			const float y = cmd->getParamFloat("y", center.y);
+			object->setCenterF(x, y);
+		}
+	} else if (type == "TUTORIAL_ACTIVATE") {
+		g_ngi->_tutorialManager->activateTutorial(cmd->getParamString("tutorialId", ""));
+	} else if (type == "SHOW_CHAPTER_DIALOG") {
+		g_ngi->_chapterManager->showChapterDialog(cmd->getParamString("chapterId", ""), cmd->getParamBool("isStart", false));
+	} else if (type == "HINT_ENABLE") {
+		if (Task *task = g_ngi->_taskManager->findTask(cmd->getParamString("taskId", "")))
+			task->enableHint(cmd->getParamInt("index", 0), cmd->getParamBool("enabled", false));
+	} else if (type == "SHOW_REVIEW") {
+		// the review dialog (scene 0x2717) is not ported (D862)
+		static bool reported = false;
+		if (!reported) {
+			reported = true;
+			warning("STUB/untested: Android user command SHOW_REVIEW (the review dialog) is not implemented");
 		}
 	} else {
 		debugC(1, kDebugEvents, "Android user command %s is ignored (not handled by CFPController)", type.c_str());
@@ -163,13 +172,14 @@ void FPController::executeUserCmd(Command *cmd, MessageQueue *queue) {
 
 // the camera is the scene position (CScene +40/+44), widescreen margin as in CRender +24
 
-// CGame::AssignController; made at first use of the scene (the original: all at the start)
+// CGame::AssignController: the controller of the scene
 FPController &sceneController(Scene &scene) {
 	return static_cast<FPController &>(ensureSceneController(scene));
 }
 
 ISceneController &ensureSceneController(Scene &scene) {
-	if (!scene._controller)
+	// from 201509 CSplashScreenController::CreateControllers made all of them (1A6B8C)
+	if (!scene._controller && g_ngi->_gameVersion < 201509)
 		createSceneController(scene._sceneId); // registers itself in the scene
 	return *scene._controller;
 }
@@ -178,10 +188,16 @@ ISceneController &ensureSceneController(Scene &scene) {
 FPController::FPController(int sceneId) : ISceneController(sceneId) {
 	if (_scene)
 		_scene->setObjectBuilder(new FPObjectBuilder(_scene));
+	_font = g_ngi->getFont("dbg.xml");
+	if (_scene) {
+		_scene->_x = 0;
+		_scene->_y = 0;
+	}
 }
 
-// CFPController::InitMctl (149570): the controller has no motion controller of its own here (D142)
+// CFPController::InitMctl (149570): the motion controller is the one of the scene (D142)
 void FPController::initMctl(const XmlNode &node) {
+	_scene->_motionController.reset();
 	if (node.name() == "MCTL_COMPOUND")
 		_scene->createMctl(node);
 }
@@ -193,8 +209,8 @@ void FPController::onSceneInit() {
 	initBorders();
 	copyCommonQueues();
 	if (_scene->_sceneId != SC_INV) {
-		const Common::Array<GameObject *> objects = _scene->_renderables;
-		for (GameObject *object : objects)
+		const Common::Array<VisibleObject *> objects = _scene->_renderables;
+		for (VisibleObject *object : objects)
 			object->_hitAlpha = 0;
 	}
 	Scene *common = g_ngi->findScene(SC_COMMON);
@@ -220,8 +236,8 @@ void FPController::copyCommonQueues() {
 		sources.push_back(queue);
 	for (MessageQueue *source : sources) {
 		MessageQueue *copy = new MessageQueue(source, 0, 0);
-		copy->checkId(source->_queueId);
-		_scene->addQueue(copy, copy->_queueId);
+		copy->checkId(source->_id);
+		_scene->addQueue(copy, copy->_id);
 	}
 }
 
@@ -271,8 +287,8 @@ void FPController::onHide() {
 		g_ngi->_chapterManager->loadXml(true);
 		g_ngi->_catalogManager->loadXml(true);
 	}
-	const Common::Array<GameObject *> objects = _scene->_renderables;
-	for (GameObject *object : objects) {
+	const Common::Array<VisibleObject *> objects = _scene->_renderables;
+	for (VisibleObject *object : objects) {
 		if (!object->isClassId(4))
 			continue;
 		AniObject *ani = static_cast<AniObject *>(object);
@@ -286,7 +302,7 @@ void FPController::onHide() {
 	_react->_flags &= ~4;
 	if (_interactItemId) {
 		if (InventoryItem *item = g_ngi->_inventory->getItem(_interactItemId))
-			item->setState(0);
+			item->setState(kInvStateNormal);
 		_interactItemId = 0;
 	}
 	g_ngi->_inventory->takeFromCursor(0.0f, 0.0f);
@@ -325,9 +341,8 @@ void FPController::onStartQueue(uint32 queueId, uint32 sceneId) {
 	}
 }
 
-// CFPController::OnShow, the camera part and the resets; not ported: flurry, hints
+// CFPController::OnShow (14D70C)
 void FPController::onShow() {
-	g_ngi->_aniHandler->_scene = _scene; // CFPController::OnShow (14D70C)
 	// CMap::Update: the scene and the entrance it was entered through appear on the map
 	if (g_ngi->_map)
 		g_ngi->_map->update(_scene->_sceneId, _scene->_currentEntranceId);
@@ -341,26 +356,25 @@ void FPController::onShow() {
 			_scene->_y = marginY();
 		}
 	}
+	g_ngi->_aniHandler->_scene = _scene;
 	if (_scene->_motionController)
 		_scene->_motionController->attachObject(hero());
 	_targetX = 0;
 	_targetY = 0;
-	_smooth = false;
-	_touching = false;
-	_dragged = false;
-	resetSwipeParams();
-	_lastTargetX = _lastTargetY = 0;
-	_failedTargetX = _failedTargetY = 0;
-	_interactObject = nullptr;
-	_swipeDirection = 0;
-	g_ngi->_sceneRect.moveTo(_scene->getPixelScroll().x, _scene->getPixelScroll().y);
-
 	// the interactions are on again, the helper pictures of the bar are hidden
 	getGameLoaderInteractionController()->_enabled = true;
 	if (_scene->_motionController)
 		_scene->_motionController->activate();
 	g_ngi->_inventory->_guiManager->getElement("PIC_INV_HELPER_ACTIONS")->hide();
 	g_ngi->_inventory->_guiManager->getElement("PIC_INV_HELPER_ZONES")->hide();
+	_smooth = false;
+	_touching = false;
+	_dragged = false;
+	resetSwipeParams();
+	_swipeDirection = 0;
+	_lastTargetX = _lastTargetY = 0;
+	_failedTargetX = _failedTargetY = 0;
+	_interactObject = nullptr;
 
 	enableArcadeButton(g_ngi->debugger().isCheater());
 
@@ -378,7 +392,7 @@ void FPController::onShow() {
 
 // CFPController::EnableArcadeButton (149088): the visible bit is +8 bit 0 and _flags 4 (D85)
 void FPController::enableArcadeButton(bool enable) {
-	GameObject *button = _scene->findVisibleObject(PIC_SC8_ARCADENOW, 0);
+	VisibleObject *button = _scene->findVisibleObject(PIC_SC8_ARCADENOW, 0);
 	if (!button)
 		return;
 	if (enable) {
@@ -421,19 +435,20 @@ void FPController::resetSwipeParams() {
 
 // CFPController::InitBorders (14F804): the points of the BORDER of the scene in data.xml
 void FPController::initBorders() {
-	_hasLeftBorder = _hasRightBorder = false;
+	_borders.clear();
 	const XmlNode &border = g_ngi->_stateManager->getRootData(g_ngi->gameIdToStr(_scene->_sceneId).c_str()).child("BORDER");
 	for (uint i = 0; i < border.childCount(); i++) {
 		const XmlNode &item = border[i];
-		// the original map keeps the first of a side
-		if (item.name() == "LeftBorder" && !_hasLeftBorder) {
-			_hasLeftBorder = true;
-			_leftBorderX = item.attrFloat("x", 0.0f);
-			_leftBorderY = item.attrFloat("y", 0.0f);
-		} else if (item.name() == "RightBorder" && !_hasRightBorder) {
-			_hasRightBorder = true;
-			_rightBorderX = item.attrFloat("x", 0.0f);
-			_rightBorderY = item.attrFloat("y", 0.0f);
+		// the map keeps the first of a side
+		if (item.name() == "LeftBorder" && !_borders.contains(kSideLeft)) {
+			Vector2 &point = _borders[kSideLeft];
+			point.x = item.attrFloat("x", 0.0f);
+			point.y = item.attrFloat("y", 0.0f);
+		}
+		if (item.name() == "RightBorder" && !_borders.contains(kSideRight)) {
+			Vector2 &point = _borders[kSideRight];
+			point.x = item.attrFloat("x", 0.0f);
+			point.y = item.attrFloat("y", 0.0f);
 		}
 	}
 }
@@ -463,8 +478,6 @@ void FPController::execCmdScroll(Command *cmd) {
 	} else {
 		_scene->_x = pos.x;
 		_scene->_y = pos.y;
-		if (_scene == g_ngi->_currentScene)
-			g_ngi->_sceneRect.moveTo(_scene->getPixelScroll().x, _scene->getPixelScroll().y);
 	}
 
 	cmd->setParamFloat("x", pos.x);
@@ -538,7 +551,7 @@ void FPController::defaultScroll() {
 	const bool free = _scene->_motionController && _scene->_motionController->_isEnabled && !g_ngi->_inputController->getObject();
 	bool edge = false;
 	const int viewWidth = g_ngi->gameWidth();
-	const int viewHeight = g_ngi->_backgroundSurface.h;
+	const int viewHeight = g_ngi->_render._height;
 
 	const int border = checkBorders(cx, cy);
 	if (border == 1) {
@@ -737,10 +750,8 @@ void FPController::onUpdate(uint32 elapsed) {
 	// the pointer reaction hides when its movement is over
 	if (_react && (_react->_flags & 4) && !_react->currMovement())
 		_react->_flags &= ~4;
-	if (_scene->_x != oldX || _scene->_y != oldY) {
+	if (_scene->_x != oldX || _scene->_y != oldY)
 		debugC(2, kDebugSceneLogic, "camera %g -> %g (target %g, follow %d)", oldX, _scene->_x, _targetX, _follow != nullptr);
-		g_ngi->_sceneRect.moveTo(_scene->getPixelScroll().x, _scene->getPixelScroll().y);
-	}
 }
 
 // CFPController::CanInterruptManQueue (1490E0)
@@ -761,7 +772,7 @@ void FPController::checkQueues() {
 		// the item that INTERACT_PRESTART kept in the state 1 shows again (+204)
 		if (_interactItemId) {
 			if (InventoryItem *item = g_ngi->_inventory->getItem(_interactItemId))
-				item->setState(0);
+				item->setState(kInvStateNormal);
 			_interactItemId = 0;
 		}
 	}
@@ -871,25 +882,27 @@ void FPController::calcFinPoint(float &outX, float &outY) {
 			y = point.y;
 			_swipeDirection = 0;
 		} else {
-			if (!_hasRightBorder) {
+			if (!_borders.contains(kSideRight)) {
 				const Vector2 point = nearestPoint(_scene->_dims.x, _scene->_y + viewHeight * 0.5f);
 				px = point.x;
 				y = point.y;
 			} else {
-				x = _rightBorderX;
-				y = _rightBorderY;
+				const Vector2 &border = _borders[kSideRight];
+				x = border.x;
+				y = border.y;
 				px = x - 1.0f;
 			}
 			_swipeDirection = 1;
 		}
 	} else {
-		if (!_hasLeftBorder) {
+		if (!_borders.contains(kSideLeft)) {
 			const Vector2 point = nearestPoint(0, _scene->_y + viewHeight * 0.5f);
 			px = point.x;
 			y = point.y;
 		} else {
-			x = _leftBorderX;
-			y = _leftBorderY;
+			const Vector2 &border = _borders[kSideLeft];
+			x = border.x;
+			y = border.y;
 			px = x + 1.0f;
 		}
 		_swipeDirection = -1;
@@ -899,7 +912,7 @@ void FPController::calcFinPoint(float &outX, float &outY) {
 	outY = point.y;
 }
 
-// CFPController::MoveBorders
+// CFPController::MoveBorders (14ED64): operator[], a missing side becomes (0, 0)
 bool FPController::moveBorders(float x, float y) {
 	if (!_follow)
 		return false;
@@ -907,19 +920,20 @@ bool FPController::moveBorders(float x, float y) {
 	_heroCenterX = center.x;
 	_heroCenterY = center.y;
 	MotionController *controller = _scene->_motionController.get();
+	// crash guard (D1031): the original reads the controller without a test
 	const bool active = controller && controller->_isEnabled && !g_ngi->_inputController->getObject();
 	if (x <= _heroCenterX) {
-		if (_leftBorderX < x || _leftBorderX < _heroCenterX) {
+		if (_borders[kSideLeft].x < x || _borders[kSideLeft].x < _heroCenterX) {
 			if (y > 60.0f && active)
-				return mctlStartMove(_leftBorderX, _leftBorderY, false, 0, false) != nullptr;
+				return mctlStartMove(_borders[kSideLeft].x, _borders[kSideLeft].y, false, 0, false) != nullptr;
 		}
 		return false;
 	}
-	if (!(_rightBorderX > x) && !(_rightBorderX > _heroCenterX))
+	if (!(_borders[kSideRight].x > x) && !(_borders[kSideRight].x > _heroCenterX))
 		return false;
 	if (!active)
 		return false;
-	return mctlStartMove(_rightBorderX, _rightBorderY, false, 0, false) != nullptr;
+	return mctlStartMove(_borders[kSideRight].x, _borders[kSideRight].y, false, 0, false) != nullptr;
 }
 
 // CFPController::TryStartInteractMan (SwipeState)
@@ -942,7 +956,7 @@ bool FPController::tryStartInteractMan() {
 	Interact *interact = getGameLoaderInteractionController()->findInteraction(x, center.y);
 	if (!interact)
 		return false;
-	GameObject *object = interact->getObject();
+	VisibleObject *object = interact->getObject();
 	if (object != _interactObject)
 		interact->run(_scene);
 	_interactObject = interact->getObject();
@@ -999,7 +1013,7 @@ void FPController::setFollowHero(bool follow) {
 	_follow = follow ? hero() : nullptr;
 }
 
-// CFPController::OnMouseLKeyUp (14F08C); the item_*_fail_used analytics events are not ported
+// CFPController::OnMouseLKeyUp (14F08C); the item_*_fail_used analytics events are not ported (D43)
 bool FPController::onMouseLKeyUp(uint32 id, float x, float y) {
 	CursorController *cursor = g_ngi->_inputController;
 	InteractionController *interactions = getGameLoaderInteractionController();
@@ -1011,7 +1025,7 @@ bool FPController::onMouseLKeyUp(uint32 id, float x, float y) {
 			if (fabsf(_touchStartCameraX - _scene->_x) > 5.0f && !_interactObject) {
 				if (g_ngi->gameWidth() < _scene->_dims.x) {
 					_swiped = true;
-					// CTutorialManager::FinishTutorial("EXTRA_TUTORIAL_USE_SWIPE") is not ported
+					g_ngi->_tutorialManager->finishTutorial("EXTRA_TUTORIAL_USE_SWIPE");
 					float px = 0;
 					float py = 0;
 					calcFinPoint(px, py);
@@ -1037,7 +1051,7 @@ bool FPController::onMouseLKeyUp(uint32 id, float x, float y) {
 				if (checkBorders(x, y) != 0) {
 					handled = moveBorders(x, y);
 				} else if (fabsf(x - _lastTargetX) > 30.0f || fabsf(y - _lastTargetY) > 30.0f) {
-					handled = mctlStartMove((int)x, (int)y, false, 0, false) != nullptr;
+					handled = mctlStartMove(x, y, false, 0, false) != nullptr;
 				}
 			}
 			debugC(1, kDebugInfo, "INFO t %u TAP %d,%d: interaction under the cursor %s, the interaction that runs %d, handled %d", g_system->getMillis(), (int)x, (int)y,
@@ -1045,11 +1059,11 @@ bool FPController::onMouseLKeyUp(uint32 id, float x, float y) {
 		}
 	}
 
-	GameObject *interactHit = cursor->getInteractHitObject();
+	VisibleObject *interactHit = cursor->getInteractHitObject();
 	if (interactHit == _interactObject)
 		handled = true;
 
-	if (GameObject *hit = cursor->getHitObject()) {
+	if (VisibleObject *hit = cursor->getHitObject()) {
 		if (interactions->isAnyInteraction(_scene, (uint16)hit->_id) && !interactions->findInteractionUnderCursor()) {
 			debugC(1, kDebugInfo, "INFO t %u INTERACTION refused: item %d at %d,%d, the object %d has interactions but none runs with it (statistics of the original not ported)",
 				g_system->getMillis(), cursor->getObjectId(), (int)x, (int)y, hit->_id);
@@ -1073,8 +1087,7 @@ void FPController::onMessage(const Common::String &message, const Common::String
 	} else if (message == "MSG_SET_SAVING") {
 		setSaving(true);
 	} else if (message == "MSG_RESETDEST") {
-		// the hero's walk queue was interrupted: forget it, the following interaction queue stops
-		if (g_ngi->_gameVersion >= 201509 && queue && queue == _walkQueue) {
+		if (queue == _walkQueue) {
 			if (queue == hero()->getMessageQueue())
 				hero()->setQueue(nullptr);
 			MessageQueue *interactionQueue = _interactionQueue;
@@ -1101,7 +1114,7 @@ void FPController::onMessage(const Common::String &message, const Common::String
 	} else if (message == "CHEATER_ENABLED" || message == "CHEATER_DISABLED") {
 		enableArcadeButton(g_ngi->debugger().isCheater());
 	} else if (message == "REFRESH_INVENTORY") {
-		g_ngi->_inventory->setItemsState(0);
+		g_ngi->_inventory->setItemsState(kInvStateNormal);
 	} else if (message == "PURCHASE_COMPLETED") {
 		if (param != g_ngi->settings().getUnlockId()) {
 			Scene *notebook = g_ngi->findScene(SC_NOTEBOOK);
@@ -1110,6 +1123,22 @@ void FPController::onMessage(const Common::String &message, const Common::String
 			g_ngi->settings().setIsFull(true);
 			g_ngi->findScene(SC_MAINMENU)->message(message, param, nullptr);
 		}
+	} else if (message == "MSG_SHOW_UPSELL") {
+		const int chapter = atoi(param.c_str());
+		if (!g_ngi->settings().getIsFull() && !g_ngi->settings().isChapterUnlocked(chapter)) {
+			g_ngi->pushScene(SC_UPSELL);
+			_upsellShown = true;
+		}
+	} else if (message == "MSG_CLOSEUPSELL") {
+		if (_upsellShown) {
+			_scene->stopAllQueues();
+			hero()->stopMovementToPrev(false);
+			onCloseUpsell();
+		}
+		_upsellShown = false;
+	} else if (message == "MSG_GAMECENTER_TRY") {
+		if (!platformQuery("PP_GC_IsAuthorized") && !g_ngi->settings().isGCCanceled())
+			platformQuery("PP_GC_Authenticate");
 	}
 }
 
@@ -1118,7 +1147,7 @@ void FPController::onItemInCursor(const Common::String &itemId) {
 	InventoryItem *item = g_ngi->_inventory->getItemByName(itemId);
 	if (!item)
 		return;
-	item->setState(1);
+	item->setState(kInvStateSelected);
 	g_ngi->_inventory->renewVisibleItem(item);
 	_itemInCursorId = (uint16)item->_picture->_id;
 }
@@ -1128,7 +1157,7 @@ void FPController::onItemFromCursor(const Common::String &itemId) {
 	InventoryItem *item = g_ngi->_inventory->getItemByName(itemId);
 	if (_itemInCursorId != _interactItemId) {
 		if (item)
-			item->setState(0);
+			item->setState(kInvStateNormal);
 		_itemInCursorId = _interactItemId;
 	}
 }
@@ -1141,7 +1170,7 @@ void FPController::onInteractPrestart() {
 	InventoryItem *item = g_ngi->_inventory->getItem(id);
 	if (!item)
 		return;
-	item->setState(1);
+	item->setState(kInvStateSelected);
 	g_ngi->_inventory->renewVisibleItem(item);
 	_interactItemId = id;
 }
@@ -1150,7 +1179,7 @@ void FPController::onInteractPrestart() {
 void FPController::onInteractEnded(const Common::String &interactionId, MessageQueue *queue) {
 	if (_interactItemId) {
 		if (InventoryItem *item = g_ngi->_inventory->getItem(_interactItemId))
-			item->setState(0);
+			item->setState(kInvStateNormal);
 		_interactItemId = 0;
 	}
 }
@@ -1183,11 +1212,11 @@ void FPController::onInteractStarted(const Common::String &interactionId, Messag
 	if (_interactionQueue)
 		_interactionQueue->interrupt(false);
 	_interactionQueue = queue;
-	GameObject *object = interact->getObject();
+	VisibleObject *object = interact->getObject();
 	_interactObject = object;
 	g_ngi->_noActionLogger->_time = 0;
 	debugC(1, kDebugInfo, "INFO t %u INTERACTION %s started: the hero goes to %g,%g (statics %d), queue %d", g_system->getMillis(), interactionId.c_str(), heroPos.x, heroPos.y,
-		interact->_heroStaticId, queue->_id);
+		interact->_heroStaticId, queue->_listId);
 }
 
 // CFPController::ExecCmdMctl (14936C)
@@ -1237,7 +1266,7 @@ bool FPController::updateCmdMctl() {
 // CFPController::ExecCmdMouse (14B3C0)
 void FPController::execCmdMouse(Command *cmd, MessageQueue *queue) {
 	CursorController *cursor = g_ngi->_inputController;
-	GameObject *oldObject = cursor->getObject();
+	VisibleObject *oldObject = cursor->getObject();
 	const float oldX = cursor->_hotSceneX;
 	const float oldY = cursor->_hotSceneY;
 	const float oldScrollX = _scene->_x;
@@ -1266,7 +1295,7 @@ void FPController::runInteractionWithMouse(const Common::String &interactionId, 
 	Interact *interact = getGameLoaderInteractionController()->findInteractionByName(interactionId);
 	if (!interact)
 		return;
-	GameObject *object = interact->getObject();
+	VisibleObject *object = interact->getObject();
 	if (object == _interactObject)
 		return;
 	_interactObject = object;
@@ -1360,7 +1389,7 @@ int FPController::getCursorType(float x, float y) {
 	int type = -1;
 	if (g_ngi->_objHelperManager && g_ngi->_objHelperManager->isHitObjHelper(_scene, x, y))
 		type = 116;
-	const GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	const VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	const uint id = hit ? (uint16)hit->_id : 0;
 	if (_cursorTypes.contains(id))
 		type = _cursorTypes[id];
@@ -1404,7 +1433,7 @@ bool FPController::onMouseMove(uint32 id, float x, float y) {
 bool FPController::isNeedReact(float x, float y) {
 	if (g_ngi->_inputController->getObject() || !canInterruptManQueue())
 		return false;
-	GameObject *hit = _scene->getVisObjVHitInteract(x, y);
+	VisibleObject *hit = _scene->getVisObjVHitInteract(x, y);
 	if (_interactObject == hit)
 		return false;
 	if (!getGameLoaderInteractionController()->findInteraction(x, y) && getCursorType(x, y) != 1)
@@ -1414,7 +1443,7 @@ bool FPController::isNeedReact(float x, float y) {
 
 // CFPController::OnMouseLKeyUpTop
 bool FPController::onMouseLKeyUpTop(uint32 id, float x, float y) {
-	if (g_ngi->_exitManager->getState() != 2 && !_dragged && isNeedReact(x, y)) {
+	if (g_ngi->_exitManager->getState() != kExitPressed && !_dragged && isNeedReact(x, y)) {
 		if (_react) {
 			_react->moveToStaticChain(ST_REACT);
 			_react->setCenterF(x, y);
@@ -1438,15 +1467,13 @@ void FPController::onRenderTop(Common::Point scroll) {
 	g_ngi->_exitManager->onRender(scroll.x, scroll.y);
 	g_ngi->_achievementsManager->onRender(scroll.x, scroll.y);
 
-	// two DrawQuad calls: [0, -scroll] and [sceneWidth - scroll, scroll], shifted by the margin
-	Graphics::ManagedSurface &target = g_ngi->_backgroundSurface;
 	const float scrollX = scroll.x;
-	const int ofs = g_ngi->_wideOfs;
+	Render &render = g_ngi->_render;
 	if (scrollX < 0.0f)
-		target.fillRect(Common::Rect(ofs, 0, ofs + static_cast<int>(-scrollX), target.h), 0);
+		render.drawQuad(0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, -scrollX, static_cast<float>(render._height), 0.0f, false);
 	const int sceneWidth = _scene->_dims.x; // CScene::GetSceneDims
-	if (static_cast<float>(sceneWidth - g_ngi->gameWidth()) < scrollX)
-		target.fillRect(Common::Rect(ofs + sceneWidth - static_cast<int>(scrollX), 0, ofs + sceneWidth, target.h), 0);
+	if (static_cast<float>(static_cast<uint>(sceneWidth - render._width)) < scrollX)
+		render.drawQuad(0.0f, 0.0f, 0.0f, 1.0f, static_cast<float>(sceneWidth) - scrollX, 0.0f, scrollX, static_cast<float>(render._height), 0.0f, false);
 
 	if (g_ngi->_tremble)
 		g_ngi->_tremble->postRender();

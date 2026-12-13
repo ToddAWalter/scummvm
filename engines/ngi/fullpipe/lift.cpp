@@ -267,7 +267,7 @@ void NGIEngine::lift_init(Scene *sc, int enterSeq, int exitSeq) {
 		AniObject *ani = anis[i];
 
 		if (ani->_id == ANI_LIFTBUTTON)
-			ani->setCurStatics(ani->getStatic(lift_getButtonIdP(ani->currStatics()->_staticsId)));
+			ani->setCurStatics(ani->getStatic(lift_getButtonIdP(ani->currStatics()->_id)));
 	}
 
 	GameVar *var = lift_buttonStates();
@@ -277,7 +277,7 @@ void NGIEngine::lift_init(Scene *sc, int enterSeq, int exitSeq) {
 				AniObject *ani = anis[i];
 
 				if (ani->_id == ANI_LIFTBUTTON) {
-					int id = lift_getButtonIdN(ani->currStatics()->_staticsId);
+					int id = lift_getButtonIdN(ani->currStatics()->_id);
 
 					if (id == var->_value.intValue)
 						ani->setCurStatics(ani->getStatic(id));
@@ -379,7 +379,7 @@ void NGIEngine::lift_closedoorSeq() {
 			_lift->startMovement(MV_LFT_CLOSE, 0, -1);
 		}
 	} else {
-		if (_lift->currStatics()->_staticsId == ST_LFT_CLOSED) {
+		if (_lift->currStatics()->_id == ST_LFT_CLOSED) {
 			_lift->setStatic(ST_LFT_CLOSED);
 		} else {
 			_lift->startMovement(MV_LFT_CLOSE, 0, -1);
@@ -404,7 +404,7 @@ void NGIEngine::lift_walkAndGo() {
 	MessageQueue *mq;
 	Command *ex;
 
-	if (abs(_liftX - _aniMan->pivotX()) > 1 || abs(_liftY - _aniMan->pivotY()) > 1 || _aniMan->currMovement() || _aniMan->currStatics()->_staticsId != ST_MAN_UP) {
+	if (abs(_liftX - _aniMan->pivotX()) > 1 || abs(_liftY - _aniMan->pivotY()) > 1 || _aniMan->currMovement() || _aniMan->currStatics()->_id != ST_MAN_UP) {
 		mq = getCurrSceneSc2MotionController()->startMove(_aniMan, _liftX, _liftY, 1, ST_MAN_UP);
 
 		if (mq) {
@@ -465,7 +465,7 @@ void NGIEngine::lift_openLift() {
 			_lift->setStatic(ST_LFT_CLOSED);
 			_lift->startMovement(MV_LFT_OPEN, 0, -1);
 		}
-	} else if (_lift->currStatics()->_staticsId == ST_LFT_OPEN_NEW) {
+	} else if (_lift->currStatics()->_id == ST_LFT_OPEN_NEW) {
 		_lift->setStatic(ST_LFT_OPEN_NEW);
 	} else {
 		_lift->startMovement(MV_LFT_OPEN, 0, -1);
@@ -488,7 +488,7 @@ void NGIEngine::lift_goAnimation() {
 
 	if (_lastLiftButton) {
 		int parentId = _currentScene->_sceneId;
-		int buttonId = lift_getButtonIdN(_lastLiftButton->currStatics()->_staticsId);
+		int buttonId = lift_getButtonIdN(_lastLiftButton->currStatics()->_id);
 
 		if (!buttonId)
 			return;
@@ -496,7 +496,7 @@ void NGIEngine::lift_goAnimation() {
 		int numItems = _gameLoader->_preloadItems.size();
 
 		for (int i = 0; i < numItems; i++) {
-			PreloadItem &pre = _gameLoader->_preloadItems[i];
+			WinPreloadItem &pre = _gameLoader->_preloadItems[i];
 
 			if (pre.preloadId2 == buttonId && pre.preloadId1 == _currentScene->_sceneId) {
 				MessageQueue *mq = new MessageQueue(_globalMessageQueueList->compact());
@@ -531,7 +531,7 @@ void NGIEngine::lift_goAnimation() {
 	lift_exitSeq(nullptr);
 
 	if (_lastLiftButton) {
-		_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(lift_getButtonIdN(_lastLiftButton->currStatics()->_staticsId)));
+		_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(lift_getButtonIdN(_lastLiftButton->currStatics()->_id)));
 		_lastLiftButton = nullptr;
 	}
 }
@@ -541,14 +541,14 @@ void NGIEngine::lift_animateButton(AniObject *button) {
 	if (isAndroidFullPipe())
 		return;
 
-	int butId = lift_getButtonIdP(button->currStatics()->_staticsId);
+	int butId = lift_getButtonIdP(button->currStatics()->_id);
 
-	if (butId && butId != button->currStatics()->_staticsId) {
+	if (butId && butId != button->currStatics()->_id) {
 		if (button == _lastLiftButton) {
 			playSound(SND_CMN_032, 0);
 		} else {
 			if (_lastLiftButton) {
-				int id = lift_getButtonIdN(_lastLiftButton->currStatics()->_staticsId);
+				int id = lift_getButtonIdN(_lastLiftButton->currStatics()->_id);
 
 				if (id)
 					_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(id));
@@ -565,7 +565,7 @@ void NGIEngine::lift_animateButton(AniObject *button) {
 				ex->_z = 1;
 				ex->postMessage();
 
-				int id = lift_getButtonIdH(_lastLiftButton->currStatics()->_staticsId);
+				int id = lift_getButtonIdH(_lastLiftButton->currStatics()->_id);
 
 				if (id) {
 					_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(id));
@@ -594,7 +594,7 @@ void NGIEngine::lift_hoverButton(Command *cmd) {
 
 	if (_lastLiftButton) {
 		if (!(cmd->_param & 2) || _liftX != cmd->_x || _liftY != cmd->_y) {
-			_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(lift_getButtonIdN(_lastLiftButton->currStatics()->_staticsId)));
+			_lastLiftButton->setCurStatics(_lastLiftButton->getStatic(lift_getButtonIdN(_lastLiftButton->currStatics()->_id)));
 			_lastLiftButton = nullptr;
 		}
 	}
@@ -624,7 +624,7 @@ void NGIEngine::lift_setButtonStatics(Scene *sc, int buttonId) {
 		AniObject *ani = anis[i];
 
 		if (ani->_id == ANI_LIFTBUTTON) {
-			int id = lift_getButtonIdN(ani->currStatics()->_staticsId);
+			int id = lift_getButtonIdN(ani->currStatics()->_id);
 
 			if (id == buttonId)
 				ani->setCurStatics(ani->getStatic(id));
@@ -649,8 +649,6 @@ bool liftButtonSort(const AniObject *a, const AniObject *b) {
 Lift::Lift() {
 	Scene *view = g_ngi->findScene(SC_LIFT);
 	if (view) {
-		if (!view->_controller)
-			createSceneController(SC_LIFT);
 		_controller = static_cast<LiftController *>(view->_controller.get());
 	}
 }
@@ -775,26 +773,26 @@ void Lift::onResetDest(MessageQueue *queue) {
 
 // CLift::GetCursorType (153EA0): over the areas GD_SCn_LIFT (23116 ... 23125)
 bool Lift::getCursorType(float x, float y) {
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	return hit && hit->_id >= 23116 && hit->_id <= 23125;
 }
 
 // CLift::OnButtonDown (153EC4): over a lift button of the scene
 bool Lift::onButtonDown(float x, float y) {
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	return hit && hit->_id == ANI_LIFTBUTTON;
 }
 
 // CLift::OnButtonUp(x, y) (155954): the door of the lift (982) and the areas GD_SCn_LIFT
 bool Lift::onButtonUp(float x, float y) {
-	GameObject *hit = g_ngi->_inputController->getInteractHitObject();
+	VisibleObject *hit = g_ngi->_inputController->getInteractHitObject();
 	if (!hit || (hit->_id != ANI_LIFT && (hit->_id < 23116 || hit->_id > 23125)))
 		return false;
 	return onButtonUp(hit);
 }
 
 // CLift::OnButtonUp(ani)
-bool Lift::onButtonUp(GameObject *) {
+bool Lift::onButtonUp(VisibleObject *) {
 	if (!_controller || !_controller->canInterruptManQueue())
 		return false;
 	if (!getGameLoaderInteractionController()->_enabled)

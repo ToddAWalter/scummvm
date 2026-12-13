@@ -131,7 +131,7 @@ void Sc17Controller::doFillBottle() {
 	AniObject *boot = _scene->findAniObjectById(ANI_BOOT_17, 0);
 	if (bottle && (bottle->_flags & 4)) {
 		_scene->runQueue(QU_SC17_FILLBOTTLE, 2);
-	} else if (mug && (mug->_flags & 4) && mug->currStatics()->_staticsId == ST_MUG17_EMPTY) {
+	} else if (mug && (mug->_flags & 4) && mug->currStatics()->_id == ST_MUG17_EMPTY) {
 		_scene->runQueue(QU_SC17_FILLMUG, 2);
 		g_ngi->_taskManager->activateTask("GET_SUGAR_SC19");
 	} else if (boot && (boot->_flags & 4)) {
@@ -174,7 +174,7 @@ void Sc17Controller::onShow() {
 	_scene->_behaviorController->getAniQueue(_hand->getKey(), QU_HND17_TOCYCLE)->setEnabled(!withCoin);
 	_handAsks = !withCoin;
 
-	_flyPack->init(g_ngi->_stateManager->getRootData("SC_17"));
+	_flyPack->init(g_ngi->_stateManager->getRootData("SC_17"), _scene);
 	_flyState = atoi(g_ngi->getState(sO_Fly_17).c_str());
 	bool flyPending = false;
 	if (_flyState <= 0) {

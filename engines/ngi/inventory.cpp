@@ -601,6 +601,26 @@ InventoryItem::~InventoryItem() {
 	delete _picturePlate;
 }
 
+// CInventoryItem::Load (1080B8): the original does not test +20
+uint InventoryItem::load() {
+	uint size = 0;
+	if (_picture)
+		size += _picture->load();
+	if (_pictureSelected)
+		size += _pictureSelected->load();
+	return size;
+}
+
+// CInventoryItem::Unload (1080D8)
+uint InventoryItem::unload() {
+	uint size = 0;
+	if (_picture)
+		size += _picture->unload();
+	if (_pictureSelected)
+		size += _pictureSelected->unload();
+	return size;
+}
+
 // CInventoryItem::Init (109DD0)
 void InventoryItem::init(const XmlNode &node, const BitmapFont *counterFont, const XmlColor &counterColor, const BitmapFont *textFont, const XmlColor &textColor,
 		float scaleSpeed, float maxScale, float minScale, bool autoCombine, const XmlVector2 &cursorOfs, PictureObject *itemPicture) {
@@ -658,14 +678,14 @@ void InventoryItem::init(const XmlNode &node, const BitmapFont *counterFont, con
 	_minScale = minScale;
 	_autoCombine = node.attrBool("auto_combine", autoCombine);
 	_addNext = node.attrBool("add_next", true);
-	_state = 0;
+	_state = kInvStateNormal;
 }
 
 // CInventoryItem::SetXmlData (1080F8)
 void InventoryItem::setXmlData(const XmlNode &node) {
 	_counter = node.attrInt("counter", 0);
 	_presentDelay = node.attrInt("presentDelay", 0);
-	_state = 0;
+	_state = kInvStateNormal;
 }
 
 // CInventoryItem::GetXmlData (108130)
@@ -763,7 +783,7 @@ void InventoryItem::getSize(float &width, float &height) const {
 bool InventoryItem::hit(float x, float y) const {
 	if (_picturePlate)
 		return _picturePlate->visibleHit(x, y);
-	if (_state == 1 && _pictureSelected)
+	if (_state == kInvStateSelected && _pictureSelected)
 		return _pictureSelected->visibleHit(x, y);
 	if (_picture)
 		return _picture->visibleHit(x, y);
@@ -804,7 +824,7 @@ void InventoryItem::onMouseMove(uint32 id, float x, float y) {
 // CInventoryItem::Render (108AA0)
 void InventoryItem::render(float scrollX, float scrollY, bool printCounter) {
 	PictureObject *drawn = nullptr;
-	if (_state == 1 && _pictureSelected)
+	if (_state == kInvStateSelected && _pictureSelected)
 		drawn = _pictureSelected;
 	else
 		drawn = _picture;
@@ -825,7 +845,7 @@ void InventoryItem::render(float scrollX, float scrollY, bool printCounter) {
 		drawn->renderAtPos((pos.x + _offsetX) - scrollX, (pos.y + _offsetY) - scrollY);
 	}
 	if (_counterFont && printCounter) {
-		if (_counter > 1 && _state != 1) {
+		if (_counter > 1 && _state != kInvStateSelected) {
 			const Common::String text = Common::String::format("%d", _counter);
 			const Vector2 pos = getPos();
 			float width;
@@ -1029,9 +1049,9 @@ void Inventory::init() {
 	_areaX = root.attrFloat("x", 0.0f);
 	_areaY = root.attrFloat("y", 0.0f);
 	Common::StringTokenizer fitTo(root.attrStr("fitTo", ""), " ");
-	// CRender +8 + +24 and +12 + +28: the margins of the screen (the vertical one is 0)
-	const float marginX = g_ngi->_wideOfs;
-	const float marginY = 0;
+	// CRender +8 + +24 and +12 + +28: the margins of the screen
+	const float marginX = g_ngi->_render._marginX + g_ngi->_render._offsetX;
+	const float marginY = g_ngi->_render._marginY + g_ngi->_render._offsetY;
 	while (!fitTo.empty()) {
 		const Common::String side = fitTo.nextToken();
 		if (side == "left")
@@ -1141,6 +1161,22 @@ void Inventory::cleanXml() {
 	_visibleItems.clear();
 }
 
+// CInventory::LoadAdditonal (10BC7C): the original calls CScene::UnloadAdditonal first
+uint Inventory::loadAdditional() {
+	uint size = Scene::unloadAdditional();
+	for (uint i = 0; i < _items.size(); i++)
+		size += _items[i]->load();
+	return size;
+}
+
+// CInventory::UnloadAdditonal (10BCB2)
+uint Inventory::unloadAdditional() {
+	uint size = Scene::unloadAdditional();
+	for (uint i = 0; i < _items.size(); i++)
+		size += _items[i]->unload();
+	return size;
+}
+
 // CInventory::GetXmlData (108304), SetXmlData, CInventoryItem::GetXmlData: id, counter, delay
 void Inventory::syncGame(Common::Serializer &s) {
 	for (int pass = 0; pass < 2; pass++) {
@@ -1184,7 +1220,7 @@ void Inventory::syncGame(Common::Serializer &s) {
 				continue;
 			item->_counter = counter;
 			item->_presentDelay = presentDelay;
-			item->_state = 0;
+			item->_state = kInvStateNormal;
 			if (!assemblies) {
 				if (item->_counter > 0)
 					addVisibleItem(item);
@@ -1325,13 +1361,10 @@ void Inventory::render(bool clear) {
 	sortRenderablesPersistent();
 	if (_controller)
 		_controller->onRenderBottom(Common::Point(_x, _y));
-	for (GameObject *object : _renderables) {
+	for (VisibleObject *object : _renderables) {
 		if (!(object->_flags & 4))
 			continue;
-		if (object->_objtype == kObjTypePictureObject)
-			static_cast<PictureObject *>(object)->render(Common::Point(_x, _y));
-		else
-			static_cast<AniObject *>(object)->render(Common::Point(_x, _y));
+		object->render(Common::Point(_x, _y));
 	}
 	renderBottom();
 	if (_controller)
@@ -1578,7 +1611,7 @@ bool Inventory::isVisibleItem(InventoryItem *item) const {
 }
 
 // CInventory::SetItemsState (109302)
-void Inventory::setItemsState(int state) {
+void Inventory::setItemsState(InvState state) {
 	for (uint i = 0; i < _items.size(); i++)
 		_items[i]->setState(state);
 }
@@ -1677,7 +1710,7 @@ void Inventory::renewVisibleItem(InventoryItem *item) {
 		}
 	}
 	for (uint i = 0; i < _visibleItems.size(); i++) {
-		if (_visibleItems[i]->_state == 1 && _visibleItems[i] != item) {
+		if (_visibleItems[i]->_state == kInvStateSelected && _visibleItems[i] != item) {
 			InventoryItem *moved = _visibleItems[i];
 			_visibleItems.push_back(moved);
 			_visibleItems.remove_at(i);

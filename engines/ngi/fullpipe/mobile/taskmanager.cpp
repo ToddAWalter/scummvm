@@ -431,13 +431,13 @@ void TaskManager::startTimer() {
 		_curTime = 1000;
 	} else {
 		switch (_upgrade) {
-		case 0:
+		case kHintUpgradeNone:
 			_curTime = 2700000; // 45 minutes
 			break;
-		case 1:
+		case kHintUpgradeLevel1:
 			_curTime = 900000; // 15 minutes
 			break;
-		case 2:
+		case kHintUpgradeLevel2:
 			_curTime = 300000; // 5 minutes
 			break;
 		default:
@@ -453,9 +453,35 @@ void TaskManager::stopTimer() {
 	_timer = -1;
 }
 
-// CTaskManager::GetSystemTimeInMSeconds (wall clock there)
-uint32 TaskManager::getSystemTimeMs() const {
-	return g_system->getMillis();
+// PP_i64GetSecsFromDate (EBE30): the seconds since year 0 of the date, leap years as the original
+static int64 secsFromDate(int year, int month, int day, int hour, int minute, int second) {
+	int monthDays[11] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30 };
+	int64 centuries = 0;
+	int64 leapCenturies = 0;
+	if (year <= 1600) {
+		if ((year & 3) == 0)
+			monthDays[1] = 29;
+	} else {
+		centuries = (year - 1600) / 100;
+		leapCenturies = centuries >> 2;
+		if (year % 100 != 0) {
+			if ((year & 3) == 0)
+				monthDays[1] = 29;
+		} else if (year % 400 == 0) {
+			monthDays[1] = 29;
+		}
+	}
+	int64 secs = 86400 * (year / 4 + 365LL * year - centuries + leapCenturies);
+	for (int i = 0; i < month - 1; i++)
+		secs += 86400LL * monthDays[i];
+	return 60LL * minute + secs + 86400LL * day + 3600LL * hour + second;
+}
+
+// CTaskManager::GetSystemTimeInMSeconds (159400): PP_GetSystemTime (E8720) is local time, hour + 2
+int64 TaskManager::getSystemTimeMs() const {
+	TimeDate date;
+	g_system->getTimeAndDate(date, true);
+	return 1000 * secsFromDate(date.tm_year + 1900, date.tm_mon + 1, date.tm_mday, date.tm_hour + 2, date.tm_min, date.tm_sec);
 }
 
 void TaskManager::onUpdate(uint32 elapsed) {
@@ -486,8 +512,8 @@ void TaskManager::onShow() {
 }
 
 // Upgrade 3 is not stored
-void TaskManager::setUpgrade(int upgrade) {
-	if (upgrade != 3)
+void TaskManager::setUpgrade(HintUpgrade upgrade) {
+	if (upgrade != kHintUpgradeNotStored)
 		_upgrade = upgrade;
 }
 
@@ -531,7 +557,7 @@ int TaskManager::getHintUsedNumItem(int chapter, const Common::String &itemFind,
 
 // CTaskManager::ShowActiveTaskDialog
 void TaskManager::showActiveTaskDialog(bool tutorial) {
-	g_ngi->_notebook->setTutorial(tutorial);
+	static_cast<Notebook *>(g_ngi->findScene(SC_NOTEBOOK)->_controller.get())->setTutorial(tutorial);
 	g_ngi->pushScene(SC_NOTEBOOK);
 }
 
@@ -568,7 +594,7 @@ void TaskManager::setXmlData(const XmlNode &node) {
 	_bonuses = node.attrInt("bonuses", 5);
 	_curTime = node.attrInt("curTime", 2700000);
 	_waitTime = node.attrInt64("waitTime", -1);
-	_upgrade = node.attrInt("upgrade", 0);
+	_upgrade = static_cast<HintUpgrade>(node.attrInt("upgrade", kHintUpgradeNone));
 	for (uint i = 0; i < node.childCount(); i++) {
 		const XmlNode &child = node[i];
 		if (child.name() == "TASK") {
@@ -578,7 +604,7 @@ void TaskManager::setXmlData(const XmlNode &node) {
 				visitScene(g_ngi->_gameProject->_objectIds.find(child[j].attrStr("sceneId", "")));
 		}
 	}
-	g_ngi->_notebook->sortTasks();
+	static_cast<Notebook *>(g_ngi->findScene(SC_NOTEBOOK)->_controller.get())->sortTasks();
 }
 
 // the part of the ScummVM savegame
@@ -586,7 +612,9 @@ void TaskManager::syncGame(Common::Serializer &s) {
 	s.syncAsSint32LE(_timer);
 	s.syncAsSint32LE(_bonuses);
 	s.syncAsSint32LE(_curTime);
-	s.syncAsSint32LE(_upgrade);
+	int32 upgrade = _upgrade;
+	s.syncAsSint32LE(upgrade);
+	_upgrade = static_cast<HintUpgrade>(upgrade);
 	int32 waitLow = (int32)(_waitTime & 0xffffffff), waitHigh = (int32)(_waitTime >> 32);
 	s.syncAsSint32LE(waitLow);
 	s.syncAsSint32LE(waitHigh);
@@ -600,8 +628,8 @@ void TaskManager::syncGame(Common::Serializer &s) {
 		s.syncAsSint32LE(sceneId);
 
 	// CTaskManager::SetXmlData (15FC00) ends with CNotebookController::SortTasks
-	if (s.isLoading() && g_ngi->_notebook)
-		g_ngi->_notebook->sortTasks();
+	if (s.isLoading())
+		static_cast<Notebook *>(g_ngi->findScene(SC_NOTEBOOK)->_controller.get())->sortTasks();
 }
 
 } // End of namespace NGI

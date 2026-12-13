@@ -54,6 +54,12 @@ struct InventoryPoolItem {
 
 typedef Common::Array<InventoryPoolItem> InventoryPoolItems;
 
+/** InvState of CInventoryItem::SetState (108CC0) and CInventory::SetItemsState (109302) */
+enum InvState {
+	kInvStateNormal = 0,
+	kInvStateSelected = 1 // the selected picture is drawn
+};
+
 class InventoryData : public CObject {
  protected:
 	int16 _sceneId;
@@ -161,6 +167,10 @@ public:
 	void setXmlData(const XmlNode &node);
 	/** CInventoryItem::CleanXml (1080B2): no counter */
 	void cleanXml() { _counter = 0; }
+	/** CInventoryItem::Load (1080B8) and Unload (1080D8): the pictures */
+	using CObject::load;
+	uint load();
+	uint unload();
 	/** CInventoryItem::OnUpdate: the queue and the growing of the picture when an item is added */
 	void onUpdate(uint32 elapsed);
 
@@ -175,7 +185,7 @@ public:
 	void onMouseMove(uint32 id, float x, float y);
 	void setCounter(int counter);
 	void addCounter(int delta);
-	void setState(int state) { _state = state; }
+	void setState(InvState state) { _state = state; }
 	void render(float scrollX, float scrollY, bool printCounter);
 	void renderName();
 	uint getNumAssemblies() const { return _isPartOf.size(); }
@@ -218,7 +228,7 @@ public:
 	XmlColor _textColor; // +140
 	bool _autoCombine = false; // +156
 	bool _addNext = true; // +157
-	int _state = 0; // +160: 1 draws the selected picture (CInventory::SetItemsState)
+	InvState _state = kInvStateNormal; // +160: InvState
 	int _presentDelay = 0; // +164: grows while the item is in the inventory
 };
 
@@ -252,6 +262,9 @@ public:
 	void renderBottom();
 	void renderTop();
 	void renderAssembly();
+	/** CInventory::LoadAdditonal (10BC7C) and UnloadAdditonal (10BCB2): the pictures of the items */
+	uint loadAdditional() override;
+	uint unloadAdditional() override;
 	void onShow() override { Scene::onShow(); }
 	void onHide() override;
 	void onStartQueue();
@@ -275,7 +288,7 @@ public:
 	int getNumVisibleItems() const;
 	int getNumRealItems() const;
 	bool isVisibleItem(InventoryItem *item) const;
-	void setItemsState(int state);
+	void setItemsState(InvState state);
 	void next();
 	void prev();
 	bool setItemVisible(InventoryItem *item, bool flag);

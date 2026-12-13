@@ -44,6 +44,14 @@ class XmlNode;
 
 // The task list of 2015 (CTask, CTaskManager, data/tasks.xml): tasks, hints and the hint timer.
 
+/** CHintUpgrade of CTaskManager::SetUpgrade (159398): the bought hint timer */
+enum HintUpgrade {
+	kHintUpgradeNone = 0,
+	kHintUpgradeLevel1 = 1, // 15 minutes
+	kHintUpgradeLevel2 = 2, // 5 minutes
+	kHintUpgradeNotStored = 3
+};
+
 // CTask::HINT
 struct TaskHint {
 	HyperText *text = nullptr; // +0: deleted by CTask::~CTask
@@ -160,8 +168,8 @@ public:
 	int getBonuses() const { return _bonuses; }
 	void setBonuses(int bonuses) { _bonuses = bonuses; }
 
-	int getUpgrade() const { return _upgrade; }
-	void setUpgrade(int upgrade);
+	HintUpgrade getUpgrade() const { return _upgrade; }
+	void setUpgrade(HintUpgrade upgrade);
 
 	void visitScene(int sceneId);
 	bool isSceneVisited(int sceneId) const;
@@ -183,10 +191,10 @@ private:
 	int _timer = -1;
 	int _curTime = 2700000; // 45 minutes
 	int64 _waitTime = -1;
-	int _upgrade = 0;
+	HintUpgrade _upgrade = kHintUpgradeNone;
 	int _bonuses = 5;
 
-	uint32 getSystemTimeMs() const;
+	int64 getSystemTimeMs() const;
 };
 
 } // End of namespace NGI

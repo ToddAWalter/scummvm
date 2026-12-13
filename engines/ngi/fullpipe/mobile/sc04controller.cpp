@@ -259,15 +259,15 @@ void Sc04Controller::setJumpSteps(Movement *movement, int from, int to, const Ve
 		const float y = scale * path[i].y;
 		const float x = path[i].x * 1.25;
 		Phase *phase = movement->_phases[i];
-		phase->_x = (int)x;
-		phase->_y = (int)y;
+		phase->_offsetX = x;
+		phase->_offsetY = y;
 	}
 }
 
 // CSc04Controller::MoveSpringAttachments (164B94): the objects on the spring move by delta
 void Sc04Controller::moveSpringAttachments(int delta) {
 	for (uint i = 0; i < _bottleObjects.size(); i++) {
-		GameObject *object = _bottleObjects[i];
+		VisibleObject *object = _bottleObjects[i];
 		const Vector2 center = object->getCenterF();
 		object->setCenterF(center.x, center.y + (float)delta);
 	}
@@ -654,7 +654,7 @@ MessageQueue *Sc04Controller::doManJump() {
 	AniObject *man = hero();
 	if (man->currMovement() && man->currMovement()->_id != MV_MAN_LOOKLADDER)
 		return nullptr;
-	const int statics = man->currStatics() ? man->currStatics()->_staticsId : 0;
+	const int statics = man->currStatics() ? man->currStatics()->_id : 0;
 	if (statics != ST_MAN_STANDLADDER && statics != ST_MAN_LADDERDOWN)
 		return nullptr;
 
@@ -690,7 +690,7 @@ void Sc04Controller::onClickPlank() {
 	if (manCanJump()) {
 		doManJump();
 	} else if (heroOnLadder()) {
-		g_ngi->playSound(SND_4_033, 0);
+		g_ngi->_soundManager.play(SND_4_033, 0, -1.0f, -1.0f, 0);
 	} else if (!_arcade) {
 		_scene->runQueue(QU_PNK_CLICK, 4);
 	}
@@ -733,7 +733,7 @@ MessageQueue *Sc04Controller::makeJumpNone(AniObject *kozaw, double factor) {
 	queueInfo.staticsId2 = ST_KZW_SIT;
 	queueInfo.movementId = MV_KZW_JUMP;
 	queueInfo.cycleCount = 1;
-	queueInfo.x1 = (int)(float)(723.0 - factor * 185.0);
+	queueInfo.x1 = static_cast<float>(723.0 - factor * 185.0);
 	queueInfo.y1 = 486;
 	queueInfo.destZ = 10;
 	queueInfo.flags = 78;
@@ -760,7 +760,7 @@ MessageQueue *Sc04Controller::makeJumpHit(AniObject *kozaw, double factor) {
 	const float height = 344.0 - (float)(94.0 - (float)(_bottle->getPositionF().y - 226.0f)) * factor;
 	queueInfo.cycleCount = 1;
 	queueInfo.flags = 78;
-	queueInfo.y1 = (int)height;
+	queueInfo.y1 = height;
 	queueInfo.destZ = 10;
 	queueInfo.movementId = MV_KZW_JUMPHIT;
 	MessageQueue *jump = g_ngi->_aniHandler->makeRunQueue(&queueInfo);
@@ -771,7 +771,7 @@ MessageQueue *Sc04Controller::makeJumpHit(AniObject *kozaw, double factor) {
 	queueInfo.staticsId2 = ST_KZW_SIT;
 	queueInfo.x2 = 525;
 	const float landing = 344.0 - (float)(94.0 - (float)(_bottle->getPositionF().y - 226.0f)) * factor;
-	queueInfo.y2 = (int)landing;
+	queueInfo.y2 = landing;
 	queueInfo.destZ = 10;
 	queueInfo.y1 = 486;
 	queueInfo.cycleCount = 1;
@@ -805,7 +805,7 @@ MessageQueue *Sc04Controller::makeJumpTo(AniObject *kozaw) {
 	// original: 4 * lrand48() / -2147483647 + 397 (the product wraps, see scaledRandom)
 	queueInfo.x1 = -scaledRandom(4) + 397;
 	const float bottleY = _bottle->getPositionF().y;
-	queueInfo.y1 = (int)(((bottleY - 226.0f) + 325.0f) - (float)scaledRandom(4));
+	queueInfo.y1 = ((bottleY - 226.0f) + 325.0f) - (float)scaledRandom(4);
 	queueInfo.destZ = kozaw->_z;
 	queueInfo.flags = 78;
 	queueInfo.movementId = MV_KZW_JUMPROTATE;
@@ -813,6 +813,7 @@ MessageQueue *Sc04Controller::makeJumpTo(AniObject *kozaw) {
 	if (queue) {
 		queue->removeCommand(queue->getCount() - 1, true);
 		queue->addCommandToEnd(movementCommand(ANI_KOZAWKA, MV_KZW_STANDUP, kozaw->_copyId));
+		queue->addCommandToEnd(movementCommand(ANI_KOZAWKA, MV_KZW_GOR, kozaw->_copyId));
 		queue->addCommandToEnd(movementCommand(ANI_KOZAWKA, MV_KZW_RAISEHEAD, kozaw->_copyId));
 		_kozawHeadRaised = true;
 	}
@@ -825,7 +826,7 @@ MessageQueue *Sc04Controller::makeJumpOver(AniObject *kozaw, double factor) {
 	MakeQueueStruct queueInfo;
 	queueInfo.ani = kozaw;
 	queueInfo.staticsId2 = ST_KZW_SIT;
-	queueInfo.x1 = (int)(float)(250.0 - factor * 100.0);
+	queueInfo.x1 = static_cast<float>(250.0 - factor * 100.0);
 	queueInfo.y1 = 455;
 	queueInfo.destZ = 10;
 	queueInfo.cycleCount = 1;
@@ -904,8 +905,7 @@ void Sc04Controller::doStandLadder(MessageQueue *queue) {
 	_scene->runQueueObject(standQueue, hero(), 4);
 	heroOnLadder() = true;
 
-	_ladder = new MctlLadder();
-	_ladder->_scene = _scene;
+	_ladder = new MctlLadder(_scene);
 	_ladder->_x = 1089;
 	_ladder->_y = 406;
 	_ladder->_z = 12;
@@ -955,7 +955,7 @@ void Sc04Controller::tryLeaveLadder(uint32 id, float x, float y) {
 		}
 	} else {
 		MessageQueue *queue = new MessageQueue(_scene, true, 1);
-		if (man->currStatics() && man->currStatics()->_staticsId == ST_MAN_LADDERDOWN)
+		if (man->currStatics() && man->currStatics()->_id == ST_MAN_LADDERDOWN)
 			queue->addCommandToEnd(movementCommand(ANI_MAN, MV_MAN_LOOKLADDERRV, man->_copyId));
 		queue->addCommandToEnd(movementCommand(ANI_MAN, MV_MAN_STARTLADDERD, man->_copyId));
 		queue->addCommandToEnd(movementCommand(ANI_MAN, MV_MAN_FROMLADDER, man->_copyId));
@@ -1209,13 +1209,13 @@ void Sc04Controller::onShowSceneState() {
 	if (kozaw) {
 		Movement *jump = kozaw->getMovement(MV_KZW_JUMP);
 		for (uint i = 0; jump && i < jump->_phases.size() && i < 20; i++) {
-			_jumpPath[i].x = jump->_phases[i]->_x;
-			_jumpPath[i].y = jump->_phases[i]->_y;
+			_jumpPath[i].x = jump->_phases[i]->getX();
+			_jumpPath[i].y = jump->_phases[i]->getY();
 		}
 		Movement *rotate = kozaw->getMovement(MV_KZW_JUMPROTATE);
 		for (uint i = 0; rotate && i < rotate->_phases.size() && i < 20; i++) {
-			_jumpRotatePath[i].x = rotate->_phases[i]->_x;
-			_jumpRotatePath[i].y = rotate->_phases[i]->_y;
+			_jumpRotatePath[i].x = rotate->_phases[i]->getX();
+			_jumpRotatePath[i].y = rotate->_phases[i]->getY();
 		}
 	}
 	// the copies of the kozawka go
@@ -1275,8 +1275,7 @@ void Sc04Controller::onShowSceneState() {
 		_bottleObjects.clear();
 		_waitingKozaws.clear();
 		_spring->startMovement(MV_SPR_LOWER, 0, -1);
-		if (_spring->currMovement())
-			_spring->setCurFrame(8);
+		_spring->setCurFrame(8);
 		_spring->setCenterF(433.0f, 238.0f);
 	}
 
@@ -1311,7 +1310,7 @@ void Sc04Controller::onShowSceneState() {
 	g_ngi->stopAllSoundInstances(SND_MUS_SC04_STOP1);
 	g_ngi->stopAllSoundInstances(SND_MUS_SC04_STOP2);
 	g_ngi->_exitManager->setExitAngle(PIC_SC4_LADDER, 0.0f);
-	_closeUpSell = false;
+	_upsellShown = false;
 	_demoScroll = false;
 }
 
@@ -1349,7 +1348,7 @@ void Sc04Controller::onHide() {
 		activateTasks();
 	if (_scene->isQueueStarted(QU_HND_TAKEBOTTLE) && !isState(sO_Jar_4, sO_UpsideDown)) {
 		activateTasks();
-		g_ngi->_exitManager->setExitState(PIC_SC4_DOWNTRUBA, 0);
+		g_ngi->_exitManager->setExitState(PIC_SC4_DOWNTRUBA, kExitHidden);
 	}
 }
 
@@ -1392,12 +1391,13 @@ void Sc04Controller::onUpdate(uint32 elapsed) {
 		FPController::onUpdate(elapsed);
 		return;
 	}
+	SoundManager &sounds = g_ngi->_soundManager;
 	if (_arcade) {
-		if (!isSoundPlayed(SND_MUS_SC04_START) && !isSoundPlayed(SND_MUS_SC04_LOOP) && !isSoundPlayed(SND_MUS_SC04_STOP1) && !isSoundPlayed(SND_MUS_SC04_STOP2)) {
+		if (!sounds.isPlayed(SND_MUS_SC04_START, 0) && !sounds.isPlayed(SND_MUS_SC04_LOOP, 0) && !sounds.isPlayed(SND_MUS_SC04_STOP1, 0) && !sounds.isPlayed(SND_MUS_SC04_STOP2, 0)) {
 			if (!_musicStopped)
-				g_ngi->playSound(SND_MUS_SC04_LOOP, 1);
+				sounds.playInScene(_scene->_sceneId, SND_MUS_SC04_LOOP, 1, -1.0f, -1.0f, 0);
 		}
-	} else if (!isSoundPlayed(SND_MUS_SC04_STOP2) && !isSoundPlayed(SND_MUS_SC04_LOOP)) {
+	} else if (!sounds.isPlayed(SND_MUS_SC04_STOP2, 0) && !sounds.isPlayed(SND_MUS_SC04_LOOP, 0)) {
 		_scene->_behaviorController->enableAllMusic();
 	}
 	FPController::onUpdate(elapsed);
@@ -1496,21 +1496,21 @@ void Sc04Controller::onMessage(const Common::String &message, const Common::Stri
 
 	if (message == "MSG_STOP_MUS") {
 		_musicStopped = true;
-		g_ngi->stopAllSoundInstances(SND_MUS_SC04_LOOP);
-		g_ngi->playSound(SND_MUS_SC04_STOP2, 0);
+		g_ngi->_soundManager.stop(SND_MUS_SC04_LOOP);
+		g_ngi->_soundManager.playInScene(_scene->_sceneId, SND_MUS_SC04_STOP2, 0, -1.0f, -1.0f, 0);
 		_lamps->_flags &= ~4;
 		return;
 	}
 	if (message == "MSG_CLOSEUPSELL") {
-		if (_closeUpSell) {
+		if (_upsellShown) {
 			_scene->stopAllQueues();
 			hero()->stopMovementToPrev(false);
 		}
-		_closeUpSell = false;
+		_upsellShown = false;
 		return;
 	}
 	if (message == "MSG_COMPLTEUPSELL") {
-		_closeUpSell = false;
+		_upsellShown = false;
 		return;
 	}
 	if (message == "MSG_SC4_NEXT_LAMP") {
@@ -1629,9 +1629,9 @@ void Sc04Controller::onMessage(const Common::String &message, const Common::Stri
 		if (_kozawHeadRaised) {
 			putKozawToBottle(_lastKozaw, _bottle);
 			_kozawHeadRaised = false;
-			g_ngi->playSound(SND_4_010, 0);
+			g_ngi->_soundManager.play(SND_4_010, 0, -1.0f, -1.0f, 0);
 		} else {
-			g_ngi->playSound(SND_4_012, 0);
+			g_ngi->_soundManager.play(SND_4_012, 0, -1.0f, -1.0f, 0);
 		}
 		return;
 	}
@@ -1648,10 +1648,10 @@ void Sc04Controller::onMessage(const Common::String &message, const Common::Stri
 		Task *task = g_ngi->_taskManager->findTask("FIND_EXIT_HAND_SC17");
 		if (task)
 			task->enableHint(2, false);
-		if (isSoundPlayed(SND_MUS_SC04_LOOP) || isSoundPlayed(SND_MUS_SC04_START)) {
-			g_ngi->stopAllSoundInstances(SND_MUS_SC04_LOOP);
-			g_ngi->stopAllSoundInstances(SND_MUS_SC04_START);
-			g_ngi->playSound(SND_MUS_SC04_STOP2, 0);
+		if (g_ngi->_soundManager.isPlayed(SND_MUS_SC04_LOOP, 0) || g_ngi->_soundManager.isPlayed(SND_MUS_SC04_START, 0)) {
+			g_ngi->_soundManager.stop(SND_MUS_SC04_LOOP);
+			g_ngi->_soundManager.stop(SND_MUS_SC04_START);
+			g_ngi->_soundManager.playInScene(_scene->_sceneId, SND_MUS_SC04_STOP2, 0, -1.0f, -1.0f, 0);
 		}
 		return;
 	}

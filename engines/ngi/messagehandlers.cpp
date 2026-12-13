@@ -215,7 +215,7 @@ int global_messageHandler1(Command *cmd) {
 				g_ngi->_cursorId = PIC_CSR_ITN;
 				if (!g_ngi->_currSelectedInventoryItemId && !g_ngi->_aniMan->currMovement() &&
 					!(g_ngi->_aniMan->_flags & 0x100) && g_ngi->_aniMan->isIdle()) {
-					int st = g_ngi->_aniMan->currStatics()->_staticsId;
+					int st = g_ngi->_aniMan->currStatics()->_id;
 					Command *newex = nullptr;
 
 					if (st == ST_MAN_RIGHT) {
@@ -491,7 +491,7 @@ int global_messageHandler3(Command *cmd) {
 		return 1;
 	case kCmdObjectInteraction:
 		if (g_ngi->_currentScene) {
-			GameObject *obj;
+			VisibleObject *obj;
 			if (cmd->_z)
 				obj = g_ngi->_currentScene->findAniObjectByCopy(cmd->_x, cmd->_y);
 			else
@@ -643,7 +643,7 @@ int global_messageHandler4(Command *cmd) {
 		if (!mq2 || !mq2->getCommandByIndex(0) || !mq)
 			break;
 
-		mq2->_parId = mq->_id;
+		mq2->_parId = mq->_listId;
 		mq2->_flag1 = (cmd->_wait == 0);
 		break;
 	}

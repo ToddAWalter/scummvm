@@ -86,9 +86,9 @@ void Sc34Controller::doHideStool() {
 
 // CSc34Controller::OnShowVent (192854)
 void Sc34Controller::onShowVent() {
-	if (_vent->currStatics()->_staticsId == ST_VNT34_UP2)
+	if (_vent->currStatics()->_id == ST_VNT34_UP2)
 		_vent->setStatic(ST_VNT34_RIGHT3, false);
-	else if (_vent->currStatics()->_staticsId == ST_VNT34_RIGHT3)
+	else if (_vent->currStatics()->_id == ST_VNT34_RIGHT3)
 		_vent->setStatic(ST_VNT34_UP2, false);
 	_vent->_flags |= 4;
 }
@@ -202,15 +202,15 @@ bool Sc34Controller::onMouseDown(float x, float y) {
 	const Vector2 center = hero()->getCenterF();
 	const float heroX = center.x;
 	const float heroY = center.y;
-	GameObject *under = _scene->findAniObjectAt(x, y);
+	VisibleObject *under = _scene->findAniObjectAt(x, y);
 	MessageQueue *queue;
 	if (under && under->_id == ANI_VENT_34) {
 		if (fabsf(heroX - 887.0f) > 3.0f || fabsf(heroY - 369.0f) > 3.0f) {
 			if (fabsf(heroX - 917.0f) <= 3.0f) {
 				if (fabsf(heroY - 285.0f) <= 3.0f) {
-					if (_vent->currStatics()->_staticsId == ST_VNT34_UP2)
+					if (_vent->currStatics()->_id == ST_VNT34_UP2)
 						hero()->startMovement(MV_MAN34_TURNVENT_R, 0, -1);
-					else if (_vent->currStatics()->_staticsId == ST_VNT34_RIGHT3)
+					else if (_vent->currStatics()->_id == ST_VNT34_RIGHT3)
 						hero()->startMovement(MV_MAN34_TURNVENT_L, 0, -1);
 				} else if (fabsf(heroY - 344.0f) <= 3.0f) {
 					hero()->startMovement(MV_MAN34_TRY, 0, -1);
@@ -298,7 +298,7 @@ void Sc34Controller::onShow() {
 	_onBoard = false;
 	_onCactus = false;
 	_flyTimer = scaledRandom(41500) + 41500;
-	_flyPack->init(g_ngi->_stateManager->getRootData("SC_34"));
+	_flyPack->init(g_ngi->_stateManager->getRootData("SC_34"), _scene);
 	g_ngi->lift().enableButton(sO_Level7, projectId("ST_LBN_7N"));
 	g_ngi->lift().initLift(_scene, hero(), QU_SC34_ENTERLIFT, QU_SC34_EXITLIFT);
 	_scene->_behaviorController->getAniQueue(_cactus->getKey(), QU_CTS34_FALLEFT)->setEnabled(false);
