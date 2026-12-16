@@ -40,8 +40,11 @@
 #include "ngi/movieplayer.h"
 #include "ngi/scenecontroller.h"
 #include "ngi/fullpipe/lift.h"
+#include "ngi/pilot7/pilot7.h"
+#include "ngi/pilot7/framework.h"
 #include "ngi/fullpipe/mobile/arcadeinterface.h"
 #include "ngi/fullpipe/mobile/fpcontroller.h"
+#include "ngi/fullpipe/mobile/inventorycontroller.h"
 #include "ngi/fullpipe/mobile/map.h"
 #include "ngi/fullpipe/mobile/catalog.h"
 #include "ngi/fullpipe/mobile/chaptermanager.h"
@@ -236,6 +239,11 @@ PhysRegistrator &NGIEngine::physRegistrator() {
 }
 
 void NGIEngine::restartGame() {
+	if (getGameGID() == GID_PILOT7) {
+		Pilot7::restartGame();
+		return;
+	}
+
 	_floaters->deleteAllFlies();
 	if (_tremble)
 		_tremble->onHide();
@@ -282,16 +290,50 @@ bool NGIEngine::shouldQuit() {
 	return !_gameContinue || Engine::shouldQuit();
 }
 
-Common::Error NGIEngine::loadGameState(int slot) {
-	deleteModalObject();
+// D6508: the original has no load with overlay scenes open (tutorial, chapter screen): they message scene 0
+void NGIEngine::dismissOverlaysForLoad() {
+	while (_sceneStack.size() > 1)
+		popScene();
+}
 
-	if (_gameLoader->readSavegame(getMetaEngine()->getSavegameFile(slot, _targetName.c_str()).c_str()))
-		return Common::kNoError;
-	else
+// D6509: BTN_SKIP of CTutorialController::OnGuiEvent without the tasks (the save has its own)
+void NGIEngine::endTutorialsAfterLoad() {
+	if (!_tutorialManager || !_inventory)
+		return;
+	_tutorialManager->deactivate(false);
+	static_cast<InventoryController *>(_inventory->_controller.get())->setHelperVisible(false);
+	if (GuiElement *skip = _inventory->_guiManager->getElement("BTN_SKIP"))
+		skip->hideAndDeactivate();
+}
+
+Common::Error NGIEngine::loadGameState(int slot) {
+	if (getGameGID() == GID_PILOT7) {
+		while (_modalObject)
+			deleteModalObject();
+
+		if (Pilot7::loadGame(slot))
+			return Common::kNoError;
+
 		return Common::kReadingFailed;
+	}
+
+	deleteModalObject();
+	dismissOverlaysForLoad();
+
+	if (!_gameLoader->readSavegame(getMetaEngine()->getSavegameFile(slot, _targetName.c_str()).c_str()))
+		return Common::kReadingFailed;
+	endTutorialsAfterLoad();
+	return Common::kNoError;
 }
 
 Common::Error NGIEngine::saveGameState(int slot, const Common::String &description, bool isAutosave) {
+	if (getGameGID() == GID_PILOT7) {
+		if (Pilot7::saveGame(slot, description))
+			return Common::kNoError;
+
+		return Common::kWritingFailed;
+	}
+
 	if (_gameLoader->writeSavegame(_currentScene, getMetaEngine()->getSavegameFile(slot, _targetName.c_str()).c_str(), description, isAutosave))
 		return Common::kNoError;
 	else
@@ -329,6 +371,10 @@ Common::Error NGIEngine::initGame() {
 		if (!loadGam(getGameFile(), scene))
 			return Common::kNoGameDataFoundError;
 		break;
+	case GID_PILOT7:
+		if (!Pilot7::load(scene))
+			return Common::kNoGameDataFoundError;
+		break;
 	default:
 		warning("Unknown GID");
 		return Common::kUnsupportedGameidError;
@@ -347,6 +393,12 @@ Common::Error NGIEngine::initGame() {
 }
 
 bool NGIEngine::handleGuiEvent(const Common::Event &rawEvent) {
+	// sub_E833C: a touch moves the mouse to its point first, the move selects a button
+	if (rawEvent.type == Common::EVENT_LBUTTONDOWN && usesXMLProject()) {
+		Common::Event move(rawEvent);
+		move.type = Common::EVENT_MOUSEMOVE;
+		handleGuiEvent(move);
+	}
 	Common::Event event(rawEvent);
 	// D47, accepted deviation: the cursor follows the mouse as on Windows, not only a touch
 	// (CCursorController::OnMouseMove). noRandom keeps the device rule for the tests
@@ -685,10 +737,11 @@ Common::Error NGIEngine::run() {
 			break;
 		const uint32 now = _system->getMillis();
 		const uint32 elapsed = now - lastUpdate;
-		if (deterministic || timedUpdates || elapsed >= 33 || !_normalSpeed) {
+		const bool pilot7 = getGameGID() == GID_PILOT7;
+		if (deterministic || timedUpdates || (pilot7 ? Pilot7::updateDue(elapsed) : elapsed >= 33) || (!pilot7 && !_normalSpeed)) {
 			lastUpdate = now;
 			// CGame::Update discounts long stalls on Android.
-			uint32 step = 42;
+			uint32 step = pilot7 ? Pilot7::g_frameMs : 42;
 			if (timedUpdates && !deterministic)
 				step = elapsed > 350 ? 15 : elapsed;
 			// CGame::Update (FE5C4): the wait mode stops the time, "faster" is 83 ms (also while waiting);
@@ -726,7 +779,10 @@ Common::Error NGIEngine::run() {
 			if (result.getCode() != Common::kNoError)
 				break;
 		}
-		if (!timedUpdates && _needRestart) {
+		if (!timedUpdates && _needRestart && getGameGID() == GID_PILOT7) {
+			Pilot7::restartGame();
+			_needRestart = false;
+		} else if (!timedUpdates && _needRestart) {
 			delete _modalObject;
 			freeGameLoader();
 			_currentScene = nullptr;
@@ -744,6 +800,8 @@ Common::Error NGIEngine::run() {
 			const double wait = passStart + kPassPeriod - _system->getMillis();
 			if (wait > 0)
 				_system->delayMillis(static_cast<uint32>(ceil(wait)));
+		} else if (pilot7 && testmode_updatesPerFrame() <= 1) {
+			_system->delayMillis(Pilot7::passDelay(_system->getMillis() - lastUpdate));
 		} else {
 			_system->delayMillis(testmode_updatesPerFrame() > 1 ? 1 : timedUpdates ? 10 : 5);
 		}
@@ -773,6 +831,8 @@ Common::Error NGIEngine::run() {
 		_soundManager.stopAll();
 		_gameLoader.reset();
 	} else {
+		if (getGameGID() == GID_PILOT7)
+			Pilot7::storeVolumeToRegistry();
 		delete _modalObject;
 		freeGameLoader();
 		cleanup();
@@ -782,6 +842,9 @@ Common::Error NGIEngine::run() {
 }
 
 bool NGIEngine::updateEvents() {
+	if (getGameGID() == GID_PILOT7)
+		return Pilot7::updateEvents();
+
 	Common::Event event;
 	Common::EventManager *eventMan = _system->getEventManager();
 	Command *ex;
@@ -963,6 +1026,11 @@ MessageQueueBuilder &NGIEngine::messageQueueBuilder() {
 }
 
 void NGIEngine::freeGameLoader() {
+	if (getGameGID() == GID_PILOT7) {
+		Pilot7::GameLoader_freeMem();
+		return;
+	}
+
 	_preloadManager.reset();
 	// the effects of the tremble items belong to the scenes that are destroyed with the loader
 	_tremble.reset();
@@ -1040,6 +1108,12 @@ void NGIEngine::cleanup() {
 void NGIEngine::deleteModalObject() {
 	if (!_modalObject)
 		return;
+
+	if (getGameGID() == GID_PILOT7) {
+		Pilot7::modalClosed();
+
+		return;
+	}
 
 	_modalObject->saveload();
 	BaseModalObject *tmp = _modalObject->_parentObj;
@@ -1208,6 +1282,9 @@ Common::Error NGIEngine::updateScreen(uint32 elapsed, byte &brightness, bool red
 			_updateScreenCallback();
 		if (brightness < 255)
 			drawAlphaRectangle(0, 0, _backgroundSurface.w, _backgroundSurface.h, brightness);
+	} else if (renderScene && getGameGID() == GID_PILOT7) {
+		// updateScreen (401660): without a scene the screen is black
+		_backgroundSurface.fillRect(Common::Rect(0, 0, 800, 600), _backgroundSurface.format.RGBToColor(0, 0, 0));
 	}
 
 	frameTimesMark(kFramePartDraw);
