@@ -44,8 +44,10 @@ bool RunawayAudio::load() {
 }
 
 int RunawayAudio::findLine(uint32 id) const {
+	// The last digit numbers the fragments of a phrase. Some English lines
+	// start at fragment 1, so match the first fragment present in the table.
 	for (uint i = 0; i < _ids.size(); ++i) {
-		if (_ids[i] == id)
+		if (_ids[i] / 10 == id / 10)
 			return i;
 	}
 	return -1;
@@ -72,6 +74,12 @@ bool RunawayAudio::readLine(uint index, Common::U32String &subtitle) {
 bool RunawayAudio::playLine(uint index, Common::U32String &subtitle) {
 	if (!readLine(index, subtitle))
 		return false;
+	loadLipSync(index);
+	_lineDuration = playSpeech(index);
+	return true;
+}
+
+void RunawayAudio::loadLipSync(uint index) {
 	_mouth.clear();
 	_eyes.clear();
 	if (_lipSync.seek(7 * index)) {
@@ -89,8 +97,6 @@ bool RunawayAudio::playLine(uint index, Common::U32String &subtitle) {
 			}
 		}
 	}
-	_lineDuration = playSpeech(index);
-	return true;
 }
 
 byte RunawayAudio::mouth(uint32 elapsed) const {
@@ -114,9 +120,10 @@ uint32 RunawayAudio::play(const char *archive, uint index, Audio::Mixer::SoundTy
 	if (index >= count || 4 + (uint64)count * 9 > (uint64)file->size() || !file->seek(4 + index * 9))
 		return 0;
 	const uint32 offset = file->readUint32LE(), size = file->readUint32LE();
-	const byte compressed = file->readByte();
+	// Only 1 denotes MP3. The military camp WAVs in RESOURCE.S02 are marked 0xff.
+	const bool compressed = file->readByte() == 1;
 	// Unused entries can contain just an empty WAV header.
-	if (size < 4 || (!compressed && size <= 44) || offset < 4 + count * 9 || (uint64)offset + size > (uint64)file->size() || compressed > 1)
+	if (size < 4 || (!compressed && size <= 44) || offset < 4 + count * 9 || (uint64)offset + size > (uint64)file->size())
 		return 0;
 	Audio::SeekableAudioStream *sound = nullptr;
 	Common::SeekableReadStream *stream = new Common::SeekableSubReadStream(file.release(), offset, (uint64)offset + size, DisposeAfterUse::YES);
@@ -175,11 +182,16 @@ void RunawayAudio::setListenerPosition(Common::Point listener) {
 		effect.update(listener);
 	for (Effect &step : _footsteps)
 		step.update(listener);
+	for (Effect &vehicle : _traffic)
+		vehicle.update(listener);
 	if (_speech.volume)
 		_speech.update(listener);
+	if (_backgroundSpeech.volume)
+		_backgroundSpeech.update(listener);
 }
 
 uint32 RunawayAudio::playAt(Effect &effect, const char *archive, uint sample, int x, int y, int z, byte volume, Audio::Mixer::SoundType type) {
+	effect.sample = sample;
 	effect.x = x;
 	effect.y = y;
 	effect.z = z;
@@ -189,13 +201,12 @@ uint32 RunawayAudio::playAt(Effect &effect, const char *archive, uint sample, in
 	return play(archive, sample, type, effect.channel, level, false, 0, &position);
 }
 
-void RunawayAudio::playAt(uint sample, int x, int y, int z, byte volume) {
+uint32 RunawayAudio::playAt(uint sample, int x, int y, int z, byte volume) {
 	for (Effect &effect : _effects) {
-		if (!effect.channel.isPlaying()) {
-			playAt(effect, Common::String::format("RESOURCE.S%02u", _chapter).c_str(), sample, x, y, z, volume);
-			break;
-		}
+		if (!effect.channel.isPlaying())
+			return playAt(effect, Common::String::format("RESOURCE.S%02u", _chapter).c_str(), sample, x, y, z, volume);
 	}
+	return 0;
 }
 
 void RunawayAudio::playFootstep(byte surface, int x, int y) {
@@ -208,7 +219,12 @@ void RunawayAudio::playFootstep(byte surface, int x, int y) {
 		sample = base + _random.getRandomNumber(3);
 	} while (sample == _lastStep);
 	_lastStep = sample;
-	playAt(_footsteps[sample - 10], "RESOURCE.S00", sample, x, y, 100, 179);
+	playFootstepSample(sample - 10, x, y);
+}
+
+void RunawayAudio::playFootstepSample(uint index, int x, int y) {
+	assert(index < ARRAYSIZE(_footsteps));
+	playAt(_footsteps[index], "RESOURCE.S00", index + 10, x, y, 100, 179);
 }
 
 void RunawayAudio::stopEffects() {
@@ -216,15 +232,17 @@ void RunawayAudio::stopEffects() {
 		effect.channel.stop();
 	for (Effect &step : _footsteps)
 		step.channel.stop();
+	for (Effect &vehicle : _traffic)
+		vehicle.channel.stop();
 	_interface.stop();
 }
 
-void RunawayAudio::ambience(uint channel, int sample, byte volume) {
+void RunawayAudio::ambience(uint channel, int sample, byte volume, uint startMs) {
 	Ambience &ambient = _ambience[channel];
 	if (sample < 0)
 		ambient.channel.stop();
 	else if (sample != ambient.sample || !ambient.channel.isPlaying())
-		play(Common::String::format("RESOURCE.S%02u", _chapter).c_str(), sample, Audio::Mixer::kSFXSoundType, ambient.channel, volume, true);
+		play(Common::String::format("RESOURCE.S%02u", _chapter).c_str(), sample, Audio::Mixer::kSFXSoundType, ambient.channel, volume, true, startMs);
 	else
 		ambient.channel.setVolume(volume);
 	ambient.sample = sample;
@@ -251,12 +269,18 @@ void RunawayAudio::setRoom(uint chapter, const Room &room, uint entry) {
 	else
 		stopEffects();
 	_room = &room;
+	_repairDelay = 0;
 	_entry = entry;
 	_chapter = chapter;
 }
 
 void RunawayAudio::playMusic(uint index, bool loop) {
 	selectMusic(index, 0, loop, 0);
+}
+
+void RunawayAudio::crossfadeMusic(uint index, uint fadeOut, uint fadeIn) {
+	selectMusic(index, 0, false, fadeOut);
+	_fadeInDuration = fadeIn;
 }
 
 void RunawayAudio::Music::suspend() {
@@ -285,7 +309,7 @@ void RunawayAudio::selectMusic(int first, uint count, bool loop, uint fade, uint
 		return;
 
 	_fadeTime = 0;
-	_fadeDuration = fade;
+	_fadeDuration = _fadeInDuration = fade;
 	if (!fade)
 		outgoing.suspend();
 	_musicChannel ^= 1;
@@ -301,7 +325,7 @@ void RunawayAudio::selectMusic(int first, uint count, bool loop, uint fade, uint
 	int track = first;
 	if (count > 1 && start == UINT32_MAX)
 		track += _random.getRandomNumber(count - 1);
-	const byte volume = _chapter == 6 ? 76 : (_room && _room->id == kSeaLock ? 102 : 128);
+	const byte volume = _chapter == 6 ? 76 : (_room && _room->id == kSeaLock && track == 1 ? 102 : 128);
 	startMusic(track, volume, loop, start);
 }
 
@@ -309,7 +333,7 @@ void RunawayAudio::updateMusic(uint elapsed) {
 	Music &music = _music[_musicChannel];
 	if (_fadeTime < _fadeDuration) {
 		_fadeTime = MIN(_fadeTime + elapsed, _fadeDuration);
-		music.channel.setVolume(music.volume * _fadeTime / _fadeDuration);
+		music.channel.setVolume(_fadeTime < _fadeInDuration ? music.volume * _fadeTime / _fadeInDuration : music.volume);
 		Music &outgoing = _music[_musicChannel ^ 1];
 		if (_fadeTime == _fadeDuration)
 			outgoing.suspend();
@@ -337,7 +361,7 @@ void RunawayAudio::update(uint elapsed) {
 	_ambientTick += elapsed;
 	if (_ambientTick >= 250) {
 		_ambientTick -= 250;
-		const uint period = _chapter == 3 ? 20 : _chapter == 5 ? 30 : 40;
+		const uint period = _chapter == 3 ? 20 : (_chapter == 2 || _chapter == 5) ? 30 : 40;
 		if (!_random.getRandomNumber(period - 1))
 			randomEffect();
 	}

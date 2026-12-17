@@ -91,7 +91,7 @@ uint32 RunawayEngine::chapterOneMovieLine(uint index, uint frame) const {
 byte RunawayEngine::chapterOneHotspot(byte id) const {
 	switch (_room->id) {
 	case kPlane:
-		if ((id == 5 && flag(kTookGlass)) || (id == 6 && flag(kTookClip)))
+		if ((id == 5 && flag(kTookGlass)) || (id == 6 && flag(kTookClip) && !_restoredContent))
 			return 0;
 		break;
 	case kCockpit:
@@ -125,7 +125,7 @@ byte RunawayEngine::chapterOneHotspot(byte id) const {
 		}
 		if (id == 6 && flag(kTookGoggles))
 			return 2;
-		if (id == 7 && flag(kCaughtMonkey))
+		if (id == 7 && flag(kCaughtMonkey) && !(_restoredContent && _selected == kPuppy))
 			return 0;
 		break;
 	default:
@@ -239,17 +239,20 @@ void RunawayEngine::inspectChapterOne(Item item) {
 		variant = flag(kFilledWater) ? randomVariant(2) : 0;
 		break;
 	case kPuppy:
-		if (flag(kPuppyWhiskey))
-			variant = 4;
-		else if (flag(kPuppyWater))
-			variant = 3;
-		else if (!flag(kSawValve)) {
+		if (flag(kPuppyWhiskey) || flag(kPuppyWater)) {
+			if (randomVariant(100) >= 30)
+				variant = flag(kPuppyWhiskey) ? 4 : 3;
+		} else if (!flag(kSawValve)) {
 			variant = 1;
 			setFlag(kSawValve);
-		} else if (randomVariant(2))
+		} else if (flag(kCaughtMonkey)) {
+			if (randomVariant(100) >= 80)
+				variant = randomVariant(2) ? 5 : 2;
+		} else if (randomVariant(100) < 40) {
 			variant = flag(kFilledWater) ? 2 : 1;
-		else
+		} else {
 			variant = randomVariant(2) ? 5 : 0;
+		}
 		break;
 	case kSpray:
 		variant = flag(kSprayed) ? randomVariant(2) : 0;

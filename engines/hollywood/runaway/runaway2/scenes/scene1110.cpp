@@ -41,6 +41,8 @@ const Hotspot kHotspots[] = {
 
 const ItemAction kItems[] = {
 	{kSpray, 1, 322, "USE # ON @"},
+	{kMonkey, 3, 69, nullptr},
+	{kMonkey, 4, 69, nullptr},
 	{kPuppy, 7, 329, "PUT # IN @"},
 	{kGoggles, 2, 328, "THROW # INTO THE QUICKSAND"},
 	{kGoggles, 5, 328, "THROW # INTO THE QUICKSAND"},
@@ -127,6 +129,10 @@ void getGoggles(RunawayEngine &vm) {
 void trapLemur(RunawayEngine &vm) {
 	if (!vm.flag(kAttacked)) {
 		vm.sayGlobal(1);
+		return;
+	}
+	if (vm.flag(kCaughtMonkey)) {
+		vm.say(20, 12);
 		return;
 	}
 	const bool water = vm.flag(kPuppyWater), whiskey = vm.flag(kPuppyWhiskey);

@@ -176,7 +176,7 @@ private:
 	const byte *findAllBinRecordData(const Common::String &recordName, uint32 &recordSize) const;
 	bool drawTimedVideoTextOverlay();
 	void restoreActiveCaptionBackingRect();
-	Common::Rect drawCaption(Graphics::ManagedSurface &target, const Common::String &sjis, const Common::U32String &text, const Common::Rect &rect, bool srt, bool shadow);
+	Common::Rect drawCaption(Graphics::ManagedSurface &target, const Common::String &sjis, const Common::U32String &text, Common::Rect rect, bool srt, bool shadow);
 	void drawSjisCaption(Graphics::Surface &surface, const Common::String &sjisText, const Common::Rect &rect, uint32 color);
 	void restoreCaptionBackingRect(const Common::Rect &rect);
 	Common::Point getActiveMoviePosition() const;
@@ -256,7 +256,7 @@ private:
 	SrtCaptions _movieSrt;
 	bool _movieSrtLoaded = false;
 	Common::String _subtitleLanguage;
-	bool _allowNativeCaptions = true;
+	bool _allowNativeCaptions = false;
 	Common::SearchSet _standaloneSubtitleSources;
 	CaptionRenderer _captionRenderer;
 	Common::Array<Common::Array<Common::U32String>> _sceneChoiceText;
@@ -300,6 +300,7 @@ private:
 	Graphics::Surface *_sceneChoiceBacking = nullptr;
 	Common::Rect _sceneChoiceBackingRect;
 	Graphics::Surface *_computerBitmap = nullptr;
+	bool _preferComputerPict = false;
 	Graphics::Surface *_computerDetailBacking = nullptr;
 	struct PreparedComputerCard;
 	PreparedComputerCard *_preparedComputerCard = nullptr;

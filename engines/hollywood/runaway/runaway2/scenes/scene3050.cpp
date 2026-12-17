@@ -189,7 +189,14 @@ bool performAction(RunawayEngine &vm, uint action) {
 	case 323: vm.say(23, vm.flag(kVisitedGraves)); break;
 	case 325: vm.sayGlobal(10); break;
 	case 328: vm.say(31, vm.randomVariant(2)); break;
-	case 329: vm.say(32, vm.randomVariant(2)); break;
+	case 329: {
+		const uint roll = vm.randomVariant(100);
+		if (roll < 66)
+			vm.say(32, roll < 33 ? 0 : 1);
+		else
+			vm.sayGlobal(32, vm.randomVariant(2));
+		break;
+	}
 	case 332: vm.sayGlobal(1); break;
 	case 333:
 		if (!vm.flag(kAskedAboutGrandpa)) {
@@ -475,7 +482,10 @@ void RunawayEngine::talkToSurfers(const Topic &topic) {
 
 void RunawayEngine::returnLegToKai() {
 	say(22, 4);
+	animate(5, 81, 88);
+	animate(5, 89, 106, true);
 	reply(22, 5, 33);
+	animate(5, 107, 169, true);
 	say(22, 6);
 	reply(22, 7, 33);
 	say(22, 8);
@@ -497,6 +507,13 @@ void RunawayEngine::drawSurferCove() {
 			drawGraphic(5);
 			drawGraphic(7, 11 + (_npcSpeaking && _speechColor == 31 ? mouth : 0));
 			drawBrian();
+		} else if (_animation == 5) {
+			// Both actors use the same frame numbers for the handover.
+			drawGraphic(5, _animationFrame);
+			drawGraphic(7, _animationFrame);
+		} else if (_heldAnimation == 5) {
+			drawGraphic(5, 170 + (_npcSpeaking ? mouth : 0));
+			drawGraphic(7, 170 + (!_npcSpeaking ? mouth : 0));
 		} else {
 			drawGraphic(5, 48 + (_npcSpeaking && _speechColor == 33 ? mouth : 0));
 			drawGraphic(7, 6 + (!_npcSpeaking ? mouth : 0));

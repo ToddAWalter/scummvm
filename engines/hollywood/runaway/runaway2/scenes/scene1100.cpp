@@ -41,7 +41,8 @@ const ItemAction kItems[] = {
 	{kKey, 3, 315, "PUT # IN @"},
 	{kTool, 3, 316, "FORCE OPEN COMPARTMENT"},
 	{kBranch, 3, 318, nullptr},
-	{kSnowshoes, 3, 319, nullptr}
+	{kSnowshoes, 3, 319, nullptr},
+	{kMonkey, 4, 70, nullptr}
 };
 
 const Response kResponses[] = {
@@ -162,10 +163,14 @@ bool performAction(RunawayEngine &vm, uint action) {
 		break;
 	case 311:
 		vm.say(9);
-		vm.say(9, vm.flag(kSawClip) ? 2 : 1);
+		vm.say(9, vm.flag(kTookClip) ? 3 : vm.flag(kSawClip) ? 2 : 1);
 		vm.setFlag(kSawClip);
 		break;
 	case 312:
+		if (vm.flag(kTookClip)) {
+			vm.say(10, 2);
+			break;
+		}
 		vm.say(10);
 		vm.approach(408, 409, 1);
 		vm.reach(4, 0);
@@ -187,12 +192,8 @@ bool performAction(RunawayEngine &vm, uint action) {
 	case 315:
 		useKey(vm);
 		break;
-	case 316:
-		if (!vm.flag(kUnlocked))
-			vm.say(14);
-		else
-			vm.say(15, vm.randomVariant(2));
-		break;
+	case 316: vm.say(14); break;
+	case 317: vm.say(15, vm.randomVariant(2)); break;
 	case 319:
 		vm.say(17, vm.randomVariant(2));
 		break;

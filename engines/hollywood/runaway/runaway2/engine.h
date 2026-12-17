@@ -25,6 +25,7 @@
 #include "common/queue.h"
 #include "common/random.h"
 #include "hollywood/runaway/menu.h"
+#include "hollywood/runaway/ui.h"
 #include "hollywood/runaway/runaway2/menu.h"
 #include "hollywood/hotspots.h"
 #include "hollywood/runaway/runaway1/animation.h"
@@ -64,7 +65,10 @@ public:
 	void moveDoor(uint bank, bool opening) { _commands.push({kMoveDoor, bank, opening}); }
 	void waitForDoor() { _commands.push({kWaitForDoor, 0}); }
 	bool isDemo() const { return _demo; }
+	bool restoredContentEnabled() const { return _restoredContent; }
 	void summonArchibald();
+	void panColiseum(bool up);
+	void tryYachtDoor(uint chunk, uint last);
 	void checkDive(Item acquired = kNoItem);
 	void checkPirateTests();
 	void requestGrog();
@@ -80,14 +84,14 @@ public:
 	};
 	const CabinActions &cabinActions() const { return _cabinActions; }
 	void background(uint chunk) { _commands.push({kBackground, chunk}); }
-	void globeLine(uint variant) { _commands.push({kSay, 50118000 + variant * 10}); }
 	void sayGlobal(uint row, uint variant = 0);
 	void replyGlobal(uint row, uint variant, byte color) { _commands.push({kReply, row * 100 + variant * 10, color}); }
 	void approach(int x, int y, byte facing);
 	void setPosition(int x, int y, byte facing) { _commands.push({kPosition, facing, x, y}); }
 	void animate(uint chunk, uint first, uint last, bool withSpeech = false);
 	void reach(uint action, uint trim);
-	void effect(uint sample);
+	void effect(uint sample, bool waitForEnd = false);
+	void music(uint track, int fadeOut, int fadeIn) { _commands.push({kMusic, track, fadeOut, fadeIn}); }
 	void footstep(byte surface, int x, int y) { _commands.push({kFootstep, surface, x, y}); }
 	void panTo(int x, int y, uint ms) { _commands.push({kPan, ms, x, y}); }
 	void delay(uint ms) { _commands.push({kDelay, ms}); }
@@ -110,7 +114,7 @@ public:
 
 private:
 	enum CommandType { kSay, kReply, kEnter, kMovie, kDialogue, kWalk, kAnimate, kAnimateWithSpeech, kReach, kEffect, kFootstep, kDelay, kSetFlag,
-		kShowItem, kHideItem, kRemoveItem, kPosition, kPan, kBackground, kRoomSound, kMoveDoor, kWaitForDoor, kFinish };
+		kShowItem, kHideItem, kRemoveItem, kPosition, kPan, kBackground, kRoomSound, kMusic, kMoveDoor, kWaitForDoor, kFinish };
 	enum { kReachAnimation = 0xff };
 	enum { kCamilleColor = 47, kCaptainColor = 51, kGuardColor = 52 };
 	struct Command {
@@ -130,6 +134,7 @@ private:
 	void beginChapterTwoDialogue(uint page);
 	void chooseChapterTwoTopic(const Topic &topic);
 	void enterHighway(uint entry);
+	void advanceHighway(uint elapsed);
 	void escortToCamp(bool firstVisit);
 	void drawHighway();
 	void enterMilitaryCamp(uint entry);
@@ -141,6 +146,7 @@ private:
 	void enterBeach(uint entry);
 	void drawBeach();
 	void enterBeachBar(uint entry);
+	void advanceAolani();
 	void drawBeachBar();
 	void enterMonkShack();
 	void drawMonkShack();
@@ -161,6 +167,8 @@ private:
 	void enterBasementDoors(uint entry);
 	void drawBasementDoors();
 	void enterBreakers();
+	void advanceBreakers();
+	void breakerCues(uint first, uint last);
 	void drawBreakers();
 	void enterRitualHut(uint entry);
 	void drawRitualHut();
@@ -168,6 +176,7 @@ private:
 	void enterGraves(uint entry);
 	void drawGraves();
 	void enterKoala();
+	void advanceKoala();
 	void drawKoala();
 	void talkToKoala(const Topic &topic);
 	void talkToBeachSoldier(const Topic &topic);
@@ -186,6 +195,19 @@ private:
 	void enterChapterThree(uint entry);
 	void drawChapterThree();
 	void advanceChapterThree();
+	void updateTempleDialogue(uint elapsed);
+	void startBackgroundDialogue(uint32 id, byte color, uint count = 1, byte replyColor = 0);
+	void playBackgroundLine();
+	void updateBackgroundDialogue();
+	void stopBackgroundDialogue();
+	void talkBehindExit();
+	uint32 _radioLine = 0;
+	Common::U32String _backgroundText;
+	int _backgroundLine = -1;
+	byte _backgroundColor = 0, _backgroundReplyColor = 0;
+	uint _backgroundLines = 0;
+	uint32 _backgroundStart = 0;
+	uint16 _guardTopics = 0;
 	static uint oscillatingFrame(uint tick, uint last) {
 		const uint frame = tick % (2 * last);
 		return frame <= last ? frame : 2 * last - frame;
@@ -227,6 +249,7 @@ private:
 	void drawBallRoom();
 #ifdef USE_BINK
 	Common::SharedPtr<Video::BinkDecoder> _gloveMovie;
+	SoundChannel _gloveSound;
 	const Graphics::Surface *_gloveFrame = nullptr;
 #endif
 	void enterStatueMouth(uint entry);
@@ -249,6 +272,7 @@ private:
 	void enterSimonsHouse(uint entry);
 	void drawSimonsHouse();
 	void advanceHouseCamera();
+	void finishDoorbell();
 	void enterTower(uint entry);
 	void drawTower();
 	void enterTowerCabin(uint entry);
@@ -267,7 +291,10 @@ private:
 	void handOverItem(Item item, uint frame);
 	void endHandover();
 	void advanceArchibald();
+	void advanceTowerRoof();
+	void updateTowerDialogue(uint elapsed);
 	void inspectChapterFour(Item item);
+	void tryChainsawItem(Flag tried, uint line, uint variant = 0);
 	void combineChapterFour(Item first, Item second);
 	void startChapterFourAnimation();
 	void chapterFourCues(uint first, uint last);
@@ -279,6 +306,7 @@ private:
 	void chapterFiveCues(uint first, uint last);
 	bool turnToSpeakOnYacht();
 	void advanceChapterFive();
+	void updateYachtVerbs(uint elapsed);
 	uint openDoorFrame() const;
 	void advanceYachtDoor();
 	uint doorFrame(uint bank) const { return _overlay == bank ? _overlayFrame : 0; }
@@ -293,6 +321,8 @@ private:
 	bool playYachtMovie(uint number);
 	void enterSeaLock(uint entry);
 	void advanceSeaLock();
+	void updateFilmCrewDialogue(uint elapsed);
+	uint _nextFilmLine = 0;
 	void drawFilmCrew(uint anim, uint frame, uint mouth);
 	void drawSeaLock();
 	void talkToDean(const Topic &topic);
@@ -325,6 +355,7 @@ private:
 	void chapterSixCues(uint first, uint last);
 	void enterCabin(uint entry);
 	void enterBalcony(uint entry);
+	void updateBalconyDialogue(uint elapsed);
 	void enterPassage(uint entry);
 	void enterOffice();
 	void enterTreasure();
@@ -394,9 +425,10 @@ private:
 	void enableQuestion(uint question, bool enabled = true);
 	void beginDialogue(uint variant);
 	void chooseTopic(uint index);
+	void cancelDialogue();
 	void listTopics();
-	Common::Rect itemRect(uint slot) const;
 	uint itemFrame(byte id) const;
+	uint itemCursor(byte id) const;
 	byte inventoryAt(Common::Point mouse) const;
 	void update(uint32 now);
 	void updateRoomAnimations(uint elapsed);
@@ -450,12 +482,13 @@ private:
 	bool playPreviously();
 	bool skipPresentation(bool allowSkipLine = false);
 	void applySettings(const RunawayMenu::Settings &settings, bool restoreDefaults) override;
-	void drawSubtitle(byte color);
+	void drawSubtitle(byte color) { drawSubtitle(color, _subtitle); }
+	void drawSubtitle(byte color, const Common::U32String &text);
 	void drawGraphic(uint chunk, uint frame = 0, int offsetX = 0, int offsetY = 0);
 	byte hotspotAt(Common::Point mouse) const override;
 	Common::U32String hotspotName(byte id) const override;
 	const Hotspot *hotspot(byte id) const;
-	const ItemAction *itemAction(byte id) const;
+	Combination itemAction(byte id) const;
 	const char *itemName(byte id) const;
 	byte walkZone(Common::Point p) const;
 	int actorHeight(Common::Point p) const;
@@ -465,6 +498,7 @@ private:
 	Common::U32String caption(byte id) const;
 
 	const bool _demo;
+	const bool _restoredContent;
 	const Room *_room = nullptr;
 	uint16 _entry = 0;
 	Common::Point _position, _camera, _mouse;
@@ -500,9 +534,8 @@ private:
 	byte _page = 0;
 	Common::Array<byte> _available;
 	byte _crossedPirates = 0, _crossingTime = 0;
-	Common::Array<uint> _choices;
-	Common::Array<Common::Array<Common::U32String> > _choiceLines;
-	Common::Array<Common::Rect> _choiceRects;
+	Common::Array<uint> _topicIndices;
+	RunawayDialogueChoices _choices;
 	RunawayStrings _strings;
 	Common::RandomSource _random;
 	RunawayAudio _audio;
@@ -521,12 +554,16 @@ private:
 	bool _npcTalking = false;
 	uint _seatedFrame = 0, _parrotFrame = 0;
 	GraveActions _graveActions;
+	uint _trafficFrame[2] = {};
+	byte _turretFrame = 0;
 	CabinActions _cabinActions = {};
+	byte _treasureName = 0;
 	bool _offerGrog = false;
 	bool _endingCloseup = false;
-	int _outfit = -1, _cursorTile = -1;
+	int _outfit = -1;
 	RunawayFont _font;
-	Graphics::ManagedSurface _screen, _background, _cursors, _cursor, _bag;
+	RunawayCursor _cursor;
+	Graphics::ManagedSurface _screen, _background, _cursors, _bag;
 	MenuButtons _buttons;
 	TurtleMenu _menu;
 	Common::Array<byte> _mask, _maps, _routes;

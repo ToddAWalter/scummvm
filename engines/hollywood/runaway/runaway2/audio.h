@@ -43,6 +43,9 @@ public:
 	int findLine(uint32 id) const;
 	uint32 lineId(uint index) const { return index < _ids.size() ? _ids[index] : 0; }
 	bool readLine(uint index, Common::U32String &subtitle);
+	void playBackgroundSpeech(uint index);
+	bool backgroundSpeaking() const { return _backgroundSpeech.channel.isPlaying(); }
+	void stopBackgroundSpeech() { _backgroundSpeech.channel.stop(); }
 	bool playLine(uint index, Common::U32String &subtitle);
 	byte mouth(uint32 elapsed) const;
 	byte faceFrame(uint32 elapsed, bool eyes) const;
@@ -51,13 +54,20 @@ public:
 	bool speaking() const { return _speech.channel.isPlaying(); }
 	void stopSpeech() { _speech.channel.stop(); }
 	void playMusic(uint index, bool loop = false);
-	void playEffect(uint index);
-	void playAt(uint sample, int x, int y, int z, byte volume);
+	void crossfadeMusic(uint index, uint fadeOut, uint fadeIn);
+	uint32 playEffect(uint index);
+	uint32 playAt(uint sample, int x, int y, int z, byte volume);
+	void updateTraffic(uint index, uint frame);
+	void updateRepairs(bool tools, bool interrupted);
+	void playAmbientLine(uint32 id, int x, int y, int z);
 	void playFootstep(byte surface, int x) { playFootstep(surface, x, _listener.y); }
 	void playFootstep(byte surface, int x, int y);
+	void playFootstepSample(uint index, int x, int y);
 	void playInventorySound(uint index) { playMenuSample(index, Audio::Mixer::kSFXSoundType, _interface, 160); }
 	uint32 playMenuSample(uint index, Audio::Mixer::SoundType type, SoundChannel &channel, byte volume, bool loop = false);
 	void roomSound();
+	void updateRadio(uint frame);
+	void playHouseSound(int x);
 	void stopEffects();
 
 	uint32 play(const char *archive, uint index, Audio::Mixer::SoundType type, SoundChannel &channel, byte volume, bool loop = false, uint startMs = 0,
@@ -68,6 +78,7 @@ private:
 		SoundChannel channel;
 		int x, y, z;
 		byte volume = 0;
+		uint sample = 0;
 		Common::Point project(Common::Point listener, byte &level) const;
 		void update(Common::Point listener);
 	};
@@ -86,7 +97,8 @@ private:
 		Audio::Mixer::SoundType type = Audio::Mixer::kSFXSoundType);
 	uint32 playSpeech(uint index);
 	void randomEffect();
-	void ambience(uint channel, int sample, byte volume);
+	void ambience(uint channel, int sample, byte volume, uint startMs = 0);
+	void loadLipSync(uint index);
 	void selectMusic(int first, uint count, bool loop, uint fade, uint start = 0);
 	void startMusic(int track, byte volume, bool loop, uint start);
 	void updateMusic(uint elapsed);
@@ -98,16 +110,18 @@ private:
 	uint _chapter = 1;
 	Common::Point _listener;
 	Effect _effects[10], _footsteps[14 * 4];
+	Effect _traffic[2];
+	uint _repairDelay = 0;
 	int _lastStep = -1;
 	uint _ambientTick = 0;
-	Ambience _ambience[2];
+	Ambience _ambience[3];
 	Music _music[2];
-	uint _musicChannel = 0, _fadeTime = 0, _fadeDuration = 0;
+	uint _musicChannel = 0, _fadeTime = 0, _fadeDuration = 0, _fadeInDuration = 0;
 	uint32 _lineDuration = 0;
 	Common::File _text, _lipSync;
 	Common::Array<uint32> _ids;
 	Common::Array<byte> _mouth, _eyes;
-	Effect _speech;
+	Effect _speech, _backgroundSpeech;
 	SoundChannel _interface;
 };
 

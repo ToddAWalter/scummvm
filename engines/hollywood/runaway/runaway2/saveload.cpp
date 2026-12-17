@@ -29,13 +29,21 @@ namespace Runaway2 {
 namespace {
 
 const uint32 kSaveTag = MKTAG('R', 'A', '2', 'S');
-const uint16 kSaveVersion = 1;
+const uint16 kSaveVersion = 4;
 
-Common::Span<byte> savedFlags(SceneId room, byte *flags) {
-	// Keep the new chapter's flags separate from the block stored by the other chapters.
+Common::Span<byte> savedFlags(SceneId room, byte *flags, uint version = kSaveVersion) {
+	// Chapter 2 has its own flag block. The other chapters originally ended just before kLookAtSpiders.
 	const uint chapterTwoStart = kMetColonel;
-	if (room / 1000 == 3)
-		return Common::Span<byte>(flags + chapterTwoStart, kFlagCount - chapterTwoStart);
+	if (room / 1000 == 3) {
+		const uint end = version < 4 ? kTrippedBreakers : kFlagCount;
+		return Common::Span<byte>(flags + chapterTwoStart, end - chapterTwoStart);
+	}
+	if (version == 1)
+		return Common::Span<byte>(flags, kLookAtSpiders);
+	if (version == 2)
+		return Common::Span<byte>(flags, kTriedPainting);
+	if (version == 3)
+		return Common::Span<byte>(flags, kExplainedHose);
 	return Common::Span<byte>(flags, chapterTwoStart);
 }
 
@@ -93,7 +101,11 @@ Common::Error RunawayEngine::saveGameStream(Common::WriteStream *stream, bool) {
 }
 
 Common::Error RunawayEngine::loadGameStream(Common::SeekableReadStream *stream) {
-	if (stream->readUint32BE() != kSaveTag || stream->readUint16LE() != kSaveVersion || stream->readByte() != _demo)
+	const byte demoFlag = _demo ? 1 : 0;
+	if (stream->readUint32BE() != kSaveTag)
+		return Common::kReadingFailed;
+	const uint version = stream->readUint16LE();
+	if (!version || version > kSaveVersion || stream->readByte() != demoFlag)
 		return Common::kReadingFailed;
 	const uint entry = stream->readUint16LE();
 	const Room *room = findRoom(entry, _demo);
@@ -121,34 +133,38 @@ Common::Error RunawayEngine::loadGameStream(Common::SeekableReadStream *stream) 
 		items.push_back(item);
 	}
 	byte flags[kFlagCount] = {};
-	Common::Span<byte> saved = savedFlags(room->id, flags);
+	Common::Span<byte> saved = savedFlags(room->id, flags, version);
 	if (selected > lastItem || (selected && !(seen & (1U << selected))) ||
 			stream->read(saved.data(), saved.size()) != saved.size())
 		return Common::kReadingFailed;
 	const uint32 roomTimer = stream->readUint32LE();
-	const uint32 maxRoomTimer = room->id == kTemple ? 59000 : room->id == kMilitaryCamp ? 34000 :
+	const uint32 maxRoomTimer = room->id == kBreakers ? 60000 : room->id == kTemple ? 59000 : room->id == kMilitaryCamp ? 34000 :
 			(room->id == kBeachHummer || (entry >= 2000 && entry < 3000)) ? 44000 : 30000;
 	if (roomTimer > maxRoomTimer || stream->err() || stream->eos())
 		return Common::kReadingFailed;
 	for (uint i = 0; i < ARRAYSIZE(flags); ++i) {
 		byte maximum = 1;
 		switch (i) {
-		case kLeverPulls: case kFedParrot: maximum = 5; break;
-		case kAskedGina:
+		case kLeverPulls: case kFedParrot: case kLookedShelterDoor: maximum = 5; break;
+		case kAskedGina: case kQuestionedSoldier:
+		case kIdentifiedMonk: case kBroncoFixed: case kMetFigure:
 		case kLeverSlips: case kParrotPrompts: case kSill: case kTrap: case kFlask: case kAskedGrog: maximum = 2; break;
-		case kConsole: case kHoundGreeting: case kSeedPile: case kGlobeStep: case kFuelMix: maximum = 3; break;
-		case kOverheardTarantula: case kCoveVisits: case kCoveQuestion: case kTriedGod: case kSatInChair: maximum = 3; break;
+		case kBreakerWarnings: case kAolaniDialogue:
+		case kConsole: case kHoundGreeting: case kSeedPile: case kGlobeStep: case kForcedDoors: case kFuelMix: maximum = 3; break;
+		case kVisitedCrypt: case kOverheardTarantula: case kCoveVisits: case kCoveQuestion: case kTriedGod: case kSatInChair: maximum = 3; break;
 		case kUsedComputer: case kTookCamera: case kTriedGlove: case kUsedCard: case kVisitedBallRoom:
 		case kVisitedColiseum: case kDroveOffSoldiers: case kReadSymbols: maximum = 2; break;
 		case kPlayedGuitar: maximum = 4; break;
 		case kMetArchibald: case kTriedHeater:
-		case kSawPignon: case kTrapInspection: case kChalkMould: case kTookDetector:
+		case kSawPignon: case kTrapInspection: case kChalkMould: case kTookDetector: case kGavePhoto:
 		case kAskedHut: case kOrderedSearch: case kLeavingKoala: case kTriedLeg: case kTriedGraves: case kSawDressingTable:
 		case kCheckedMat: case kCheckedWire: case kTriedHood: case kJoshuaTalks: case kSawExtinguisher: case kSawFins:
 		case kJugContents: case kDeanGreeting: case kAskedPad: case kDivePlan:
+		case kSuitVerb: case kSawSuit: case kTankVerb: case kTestedDoor:
 		case kBlockedDoor: case kLockedIn: case kMagnetRequest: case kStairsRemarks: maximum = 2; break;
+		case kJoshuaReplies: maximum = 15; break;
 		case kGlobeAngle: maximum = 35; break;
-		case kCoveReplies: maximum = 7; break;
+		case kCampEvents: case kMetLokelani: case kCoveReplies: maximum = 7; break;
 		case kPortraits: maximum = 63; break;
 		case kBreakerSwitches: maximum = 127; break;
 		default: break;

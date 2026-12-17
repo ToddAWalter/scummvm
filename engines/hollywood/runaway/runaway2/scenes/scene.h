@@ -129,7 +129,7 @@ enum Flag {
 	kMetRutger, kTookHelmet, kAskedBet, kRequestedHelmet,
 	kFirstReply, kSecondReply, kCalledNames, kTookBroom, kTookSand,
 	kSawFridge, kSawBong, kSawHelmet, kTriedHelmet, kDeckDoor, kReturnedFromTank,
-	kUsedLift, kOpenedHallDoor, kSawSuit, kTriedSuit, kSawPainting,
+	kUsedLift, kOpenedHallDoor, kSawSuit, kSuitVerb, kSawPainting,
 	kMetCamilleOnYacht, kCamilleAway, kSawCase, kSawHose, kAskedPaper, kOfferedWine, kTookWine, kTankDoor, kHallDoor,
 	kEnteredTank, kUpperWalkway, kSawStairsDown, kTestedDoor, kBlockedDoor, kSawHatches, kHatchesOpen,
 	kLockedIn, kCalledIntercom, kTankDrained, kSawToolbox, kTookTool, kTriedLadder, kOpenedTankDoor,
@@ -149,15 +149,31 @@ enum Flag {
 	kLiftedBall, kUsedBall, kTriedCamp, kTriedCage, kTriedPointA, kTriedPointB,
 	kCoveVisits, kOperationDone, kCoveQuestion, kCoveReplies, kAskedDemon, kGotProbes,
 	kVisitedHead, kOverheardTarantula, kRaisedCatwalk, kReturnedFromHead, kSawHeadRoom, kTriedHeadRoom, kTriedEye, kSawNose,
-	kSawCrown, kTriedCrown, kSawEar, kTriedEarring, kNeedRadio,
+	kSawCrown, kTriedCrown, kSawEar, kClimbEarring, kNeedRadio,
 	kEnteredMouth, kVisitedGallery, kCaughtSpider, kLiftedHat, kTriedHat, kTriedSpider, kSawWhip, kTookWhip,
 	kSawLeatherBag, kTookStenchazol, kTriedBoulder, kSawArm, kVisitedOpening, kSawOpening, kNeedDistraction,
-	kVisitedColiseum, kSwappedSpider, kTriedColiseum, kCalledSoldier, kTookRadio, kSawCrate, kTriedCrate,
+	kVisitedColiseum, kSwappedSpider, kTriedColiseum, kCallSoldier, kTookRadio, kSawCrate, kTriedCrate,
+	kLookAtSpiders, kTriedOpening,
+
+	// Additional chapter 4 interactions
+	kLookedShelterDoor, kLookedShelter, kTriedBottleOnSaw, kTriedBottleOnFueledSaw,
+	kTriedBleachOnSaw, kTriedKnifeOnSaw, kTriedPlugOnSaw, kJoshuaReplies,
+
+	// Additional chapter 5 interactions
+	kTriedPainting, kSawBelt, kSawDeanAtWork, kTearSign, kTankVerb, kDrainedTankVerb, kDetectorVerb,
+	kSawTank, kSawDiveTank, kForcedDoors, kSaidByeToSushi, kRutgerFollowUp, kRutgerGoodbye,
+
+	// Additional chapter 6 interactions
+	kTriedSword, kTriedShackles, kOfferedOpener, kWarnedCamille, kSawGuard, kLeftCabinAfterGuard,
+	kTriedSign, kTriedCabinetSign,
+
+	// Restored chapter 5 interaction
+	kExplainedHose,
 
 	// Chapter 2
-	kMetColonel, kAskedGina, kVisitedCamp, kReadNotebook, kWroteOrders, kCampReturn,
+	kMetColonel, kAskedGina, kVisitedCamp, kReadNotebook, kWroteOrders, kCampEvents,
 	kSawPoles, kQuestionedSoldier, kSawHighway, kVisitedBeach, kSawBeachCar, kSawVisitorCenter, kSawBasement,
-	kMetLokelani, kMetAolani, kAskedSurfers, kAskedAboutKai, kLostAolani, kRetrievedAolani,
+	kMetLokelani, kAolaniDialogue, kAskedSurfers, kAskedAboutKai, kLostAolani, kRetrievedAolani,
 	kAskedAboutMonk, kAskedAboutCharlie, kAskedAboutBrian, kAskedAboutMikhail,
 	kHeardMakeup, kAskedAboutFilms, kAskedAboutSoftware,
 	kTookChalkboard, kSawAshtray, kSawMonk, kMetMonk, kShowedChalkboard, kOutOfChalk, kGaveChalk,
@@ -174,12 +190,13 @@ enum Flag {
 	kSawStore, kTookDetector, kSawBarrels, kSawBoards,
 	kVisitedBoat, kSawToolBox, kTookToolBox, kSawOpenSea,
 	kSearchedBin, kSawDoors, kCableOnBoard, kPulledCable, kBrokeBoard, kBasementOpen,
-	kSeenBreakers, kBreakerSwitches, kBarBlackout, kSawFuses,
+	kSeenBreakers, kBreakerSwitches, kBreakerWarnings, kSawFuses,
 	kAskedMakeover, kGavePhoto, kOrderedSearch, kVisitedGraves,
 	kVisitedKoala, kConsole, kSawToys, kSawManatee, kLeavingKoala, kTriedLeg,
 	kVisitedHut, kKaiInHut, kSawFigure, kTriedFigure, kMetFigure, kSawShells, kTookShell,
 	kSawStones, kSawDressingTable, kUsedDressingTable, kAskedGrimarium, kHeardAboutBurial,
 	kAskedGrave, kAskedBook, kSawGravePath, kSawGraves, kTriedGraves, kFoundGrave, kDugGrave, kTriedJungle,
+	kTrippedBreakers,
 
 	kFlagCount
 };
