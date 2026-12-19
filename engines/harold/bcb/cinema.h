@@ -22,6 +22,7 @@
 #define HAROLD_BCB_CINEMA_H
 
 #include "common/array.h"
+#include "common/events.h"
 #include "common/hashmap.h"
 #include "common/ptr.h"
 #include "common/rect.h"
@@ -52,7 +53,7 @@ public:
 	void run();
 	void pause(bool paused);
 	static Common::Rect titleButtonRect();
-	static void drawTitleButton(BCBEngine &engine, Graphics::Surface &surface);
+	void drawTitleButton(Graphics::Surface &surface) const;
 	static void pressTitleButton(BCBEngine &engine);
 
 private:
@@ -91,6 +92,7 @@ private:
 	void updatePlayback(bool preview = false);
 	int playbackPosition() const;
 	void click(Common::Point mouse);
+	void handleAction(Common::CustomEventType action);
 	void release();
 	void back();
 	void togglePause();
@@ -102,7 +104,6 @@ private:
 	void revealBackground();
 	Common::Point dialogOrigin() const;
 	Common::Point movieOrigin() const;
-	Common::U32String translate(const Common::String &key, const Common::U32String &original) const;
 
 	BCBEngine &_engine;
 	Graphics::ManagedSurface _sheets[3];
@@ -111,6 +112,7 @@ private:
 	Common::ScopedPtr<Graphics::Font> _listFont;
 	Common::Rect _captionBackingRect;
 	Common::ScopedPtr<Video::AVIDecoder> _video;
+	Common::U32String _titleLabel;
 	Common::Array<Common::U32String> _labels;
 	Common::Span<const CinemaMovie> _movies;
 	Common::HashMap<uint32, uint32> _movieDurations;
@@ -125,6 +127,7 @@ private:
 	int _selectedRow = -1;
 	int _entry = 0;
 	uint _nextCaption = 0;
+	int _focusedBackground = -1;
 	int _pressedButton = -1;
 	int _releaseAction = 0;
 	int _heldScroll = 0;

@@ -27,10 +27,13 @@
 #include "common/array.h"
 #include "common/events.h"
 #include "common/fs.h"
+#include "common/macresman.h"
 #include "common/rect.h"
 #include "common/str-enc.h"
 #include "common/ustr.h"
 #include "engines/engine.h"
+#include "graphics/managed_surface.h"
+#include "graphics/surface.h"
 #include "harold/bcb/captions.h"
 #include "harold/bcb/text_renderer.h"
 #include "harold/bcb/translation.h"
@@ -41,7 +44,6 @@ namespace Graphics {
 class Font;
 class FontSJIS;
 class Screen;
-struct Surface;
 } // namespace Graphics
 
 namespace Video {
@@ -54,10 +56,30 @@ enum {
 	kBCBDebugGeneral = 1
 };
 
+enum DisplayState {
+	kDisplayTitle,
+	kDisplayScene,
+	kDisplayMap,
+	kDisplaySystem,
+	kDisplayComputer,
+	kDisplayComputerDetail,
+	kDisplayStill,
+	kDisplaySceneReplay,
+	kDisplayMapReplay,
+	kDisplayGameOver,
+	kDisplayLogo
+};
+
 enum BCBAction {
 	kBCBActionInteract,
 	kBCBActionEscape,
 	kBCBActionSkip,
+	kBCBActionPause,
+	kBCBActionUp,
+	kBCBActionDown,
+	kBCBActionLeft,
+	kBCBActionRight,
+	kBCBActionSelect,
 	kBCBActionChoice1,
 	kBCBActionChoice2,
 	kBCBActionChoice3,
@@ -87,6 +109,7 @@ public:
 	Common::Error saveGameState(int slot, const Common::String &desc, bool isAutosave = false) override;
 	bool canSaveGameStateCurrently(Common::U32String *msg = nullptr) override;
 	bool canSaveAutosaveCurrently() override;
+	const Graphics::Surface &getGameplayThumbnail() const { return _gameplayThumbnail; }
 
 private:
 	void runCinemaViewer();
@@ -98,8 +121,7 @@ private:
 	bool transitionFromLogoToTitle();
 	bool startNewGameFromTitle();
 	bool playNumberedMovie(int movieId, bool blankScreenMovie = false);
-	Common::SeekableReadStream *createMovieReadStream(int movieId) const;
-	bool switchActiveMediaDisc(int discNumber);
+	Common::SeekableReadStream *createMovieReadStream(int movieId);
 	void stopActiveMovie();
 	void playUiSound();
 	void startMenuBackgroundMusic();
@@ -121,8 +143,8 @@ private:
 	bool handleSystemWaveVolumeClick(const Common::Point &mousePosition);
 	bool handleSystemClick(const Common::Point &mousePosition);
 	void activateSystemExitButton();
+	bool readSaveSlot(int slot, uint32 *state, uint32 *playTime = nullptr);
 	bool readSaveSlotHeader(int slot, int &savedDay, int &savedClockTicks);
-	bool isSaveSlotOccupied(int slot);
 	void writeContinueState();
 	bool showSystemConfirmationDialog(const Common::U32String &message, bool showCancelButton);
 	void returnFromSystemMenuToPreviousState();
@@ -131,14 +153,12 @@ private:
 	void startMapMoveMovie();
 	void stopMapMoveMovie();
 	void resetGameState();
-	void resetTransientRuntimeStateAfterLoad();
+	void resetTransientRuntimeState();
 	bool loadScriptData();
-	bool loadExecutableDataTables();
-	bool loadByteFile(const char *fileName, Common::Array<byte> &data) const;
+	Common::Error loadOriginalText();
+	bool loadByteFile(const char *fileName, Common::Array<byte> &data);
 	void processGameStateDispatcher(bool runScriptBeforeDispatch);
 	bool dispatchGameStateControlCode(uint32 dispatcherControlCode);
-	bool dispatchGameStateNoOp();
-	bool dispatchSceneChoiceControls();
 	bool dispatchMapMoveControls();
 	bool dispatchComputerMainControls();
 	bool dispatchComputerDetailControls();
@@ -146,6 +166,7 @@ private:
 	bool dispatchEndingStillDisplayState();
 	const Graphics::Surface *getComputerBitmap();
 	bool showComputerScreen();
+	void drawComputerTabs(int selected);
 	void drawComputerChoiceGroupControls();
 	void drawComputerConditionalChoiceControls(const ButtonControlRecord *choiceButtonRecords, int firstStateIndex, int stateCount);
 	void drawComputerButton(const ButtonControlRecord &sourceButton, const ButtonControlRecord &destButton);
@@ -156,6 +177,7 @@ private:
 	void processXorRectangleBorderAnimation(bool expand, const Common::Rect &sourceRect, const Common::Rect &targetRect);
 	bool showComputerDetailScreen(int compositeIndex);
 	Graphics::Surface *loadComputerDetailBitmap(const char *path);
+	bool hasMediaDisc(int discNumber) const;
 	void checkCurrentMediaPathReady();
 	void clearDisplayAndResetState();
 	void executeCurrentScriptSequence();
@@ -184,7 +206,7 @@ private:
 	void drawMapSubmodeMovieBackdrop(bool present = true);
 	void drawSceneChoiceControlStrip(int sourceX = 0, bool present = true);
 	void drawMovieControlStrip(int sourceX = 0, bool present = true);
-	void stopActiveMovieAndDispatch();
+	void finishActiveMovie(bool skipped);
 	void processQueuedMovieSequence();
 	bool isMapButtonEnabled(uint buttonIndex) const;
 	void drawMapButtonPressed(uint buttonIndex, bool present = true);
@@ -206,42 +228,48 @@ private:
 	void handleSceneChoiceClick(const Common::Point &mousePosition);
 	void handleSceneChoiceSelection(int buttonIndex);
 	bool handleComputerClick(const Common::Point &mousePosition);
-	bool handleComputerKey(Common::KeyCode keycode);
 	void applyPendingClockTickDelta();
 	void notifyGameClockTicksChanged();
 	void drawClockAndChipIndicator(bool present = true);
 	void drawAnalogClockAndChip(int baseHourOffset, int gameClockTicks, bool present = true);
 	void renderClockAndChipToSurface(Graphics::Surface &surface, int baseHourOffset, int gameClockTicks);
 	Graphics::Surface *loadBitmap(const char *fileName);
-	Graphics::Surface *loadProgramBitmap(const char *fileName) const;
+	Graphics::Surface *loadProgramBitmap(const char *fileName);
 	const Graphics::Surface *getUiBitmap(const char *fileName);
 	Graphics::Surface *loadImageFromStream(Common::SeekableReadStream *stream, const char *fileName) const;
-	Graphics::Surface *loadDiscBitmap(const char *relativePath) const;
-	Graphics::Surface *loadDiscBitmapFromAnyDisc(const char *relativePath) const;
-	Common::SeekableReadStream *createProgramReadStream(const char *relativePath) const;
-	Common::SeekableReadStream *createDiscReadStream(int discNumber, const char *relativePath) const;
-	Common::SeekableReadStream *createActiveDiscReadStream(const char *relativePath) const;
-	Common::SeekableReadStream *createDiscImageReadStream(int discNumber, const char *relativePath, Common::String &resolvedPath, bool searchAllDiscs = false) const;
+	Graphics::Surface *loadDiscBitmap(const char *relativePath);
+	Graphics::Surface *loadDiscBitmapFromAnyDisc(const char *relativePath);
+	Common::SeekableReadStream *createProgramReadStream(const char *relativePath);
+	Common::SeekableReadStream *createDiscReadStream(int discNumber, const char *relativePath);
+	Common::SeekableReadStream *createActiveDiscReadStream(const char *relativePath);
+	Common::SeekableReadStream *createDiscImageReadStream(int discNumber, const char *relativePath, Common::String &resolvedPath, bool searchAllDiscs = false);
 	void blitScreenWithLineReveal(const Graphics::Surface &surface, bool presentFinalFrame = true);
 	void drawTitleButton(uint buttonIndex, bool pressed);
 	void handleLeftButtonDown(const Common::Point &mousePosition);
 	void handleKeymapperAction(Common::CustomEventType action);
-	bool handleEscapeAction();
-	void handleSkipKey();
+	void handleEscapeAction();
+	void handlePauseAction();
+	void handleSkipAction();
+	void getNavigationControls(Common::Array<Common::Rect> &controls) const;
+	void restoreNavigationFocus();
+	void handleNavigation(Common::CustomEventType action);
+	void focusControl(Common::Rect rect);
+	void clearControlFocus(bool present = true);
+	void adjustSystemVolume(int delta);
 	void handleSceneChoiceKeyboardSelection(int choiceNumber);
 	bool parseCheatNumber(const Common::String &text, uint32 &value) const;
 	void addCheatTime(int minutes);
 	void jumpToCheatSequence(uint sequenceId);
+	bool pollInputEvent(Common::Event &event);
 	bool pollEvents();
 	bool pollEvents(bool handleClicks);
 	void serviceCursorRefresh(bool screenUpdated = false);
 	void delayWithEventPolling(uint32 millis);
 	void delayWithEventPolling(uint32 millis, bool handleClicks);
-	Common::U32String decodeExecutableTextForDisplay(const Common::String &text) const;
 	Common::U32String translateTextForDisplay(TextTranslationType type, uint primaryId, uint secondaryId, const Common::U32String &originalText, bool *translated = nullptr) const;
-	Common::U32String translateSystemTextForDisplay(const char *key, const Common::U32String &originalText, bool *translated = nullptr) const;
-	Common::U32String formatSystemTextForDisplay(const char *key, const Common::String &originalSjisFormat, int arg1) const;
-	Common::U32String formatSystemClockTextForDisplay(const char *key, const Common::String &originalSjisFormat, int slot, int savedDay, int savedClockTicks) const;
+	const Common::String &displayString(const Common::String &key) const;
+	Common::U32String formatSystemTextForDisplay(const char *key, int arg1) const;
+	Common::U32String formatSystemClockTextForDisplay(const char *key, int slot, int savedDay, int savedClockTicks) const;
 	void mainLoop();
 
 	const HaroldGameDescription *_gameDescription;
@@ -260,22 +288,12 @@ private:
 	Common::SearchSet _standaloneSubtitleSources;
 	CaptionRenderer _captionRenderer;
 	Common::Array<Common::Array<Common::U32String>> _sceneChoiceText;
-	Common::CodePage _executableTextEncoding = Common::kWindows932;
-	Common::String _sceneChoiceMoveTextSjis;
-	Common::U32String _sceneChoiceMoveText;
+	Common::CodePage _captionEncoding = Common::kWindows932;
 	Common::Array<Common::String> _mapButtonTextSjis;
 	Common::Array<Common::U32String> _mapButtonText;
 	Common::Array<Common::U32String> _gameOverText;
-	Common::U32String _titleExitConfirmText;
-	Common::String _saveSlotOccupiedTextFormatSjis;
-	Common::String _saveSlotEmptyTextFormatSjis;
-	Common::String _loadSlotConfirmTextFormatSjis;
-	Common::String _saveSlotOverwriteConfirmTextFormatSjis;
-	Common::String _saveSlotEmptyConfirmTextFormatSjis;
-	Common::String _noSaveDataMessageSjis;
-	Common::String _returnToTitleConfirmTextSjis;
+	TextStringTable _originalStrings;
 	TextTranslationData _textTranslation;
-	bool _selectedTextLanguagePackageAvailable = false;
 	Graphics::FontSJIS *_sjisFont = nullptr;
 	const Graphics::Font *_captionTextFont = nullptr;
 	const Graphics::Font *_captionHighResFont = nullptr;
@@ -302,14 +320,19 @@ private:
 	Graphics::Surface *_computerBitmap = nullptr;
 	bool _preferComputerPict = false;
 	Graphics::Surface *_computerDetailBacking = nullptr;
-	struct PreparedComputerCard;
-	PreparedComputerCard *_preparedComputerCard = nullptr;
+	Graphics::Surface _gameplayThumbnail;
+	struct PreparedComputerCard {
+		const char *path = nullptr;
+		int disc = 0;
+		Common::ScopedPtr<Graphics::Surface, Graphics::SurfaceDeleter> bitmap;
+	} _preparedComputerCard;
 	Audio::SoundHandle _uiSoundHandle;
+	Common::MacResManager _macApplication;
 	uint32 _gameState[0x100] = {};
 	uint32 _scriptValueStack[0x100] = {};
 	int _scriptStackDepth = 0;
 	bool _scriptStopFlag = false;
-	int _currentDisplayState = 0;
+	DisplayState _currentDisplayState = kDisplayTitle;
 	int _initialLogoElapsedTimerTicks = 0;
 	int _pendingStillElapsedTimerTicks = 0;
 	int _gameOverElapsedTimerTicks = 0;
@@ -320,7 +343,7 @@ private:
 	uint _timedCaptionCursorOffset = 0;
 	int _nextTimedCaptionThreshold = 99999;
 	int _queuedMoviePlaybackIndex = 0;
-	int _previousDisplayStateBeforeSystem = 0;
+	DisplayState _previousDisplayStateBeforeSystem = kDisplayTitle;
 	int _computerChoiceGroupIndex = 0;
 	int _computerDetailVariantIndex = 0;
 	int _sceneChoiceTerminatorButtonIndex = 0;
@@ -337,17 +360,26 @@ private:
 	uint32 _lastTimerTick = 0;
 	int _lastLoggedGameClockTicks = -1;
 	uint32 _lastCursorRefreshMillis = 0;
+	uint32 _lastMouseActivityMillis = 0;
 	Common::Point _mousePosition;
-	bool _activeMovieDispatchOnFinish = false;
+	bool _navigationActive = false;
+	Common::Rect _lastTitleControl;
+	Common::Rect _lastSystemControl;
+	Common::Rect _lastSlotControl;
+	Common::Rect _lastMapLocation;
+	Common::Array<Common::Rect> _mapNavigationBounds;
+	int _lastComputerChoiceId = -1;
+	int _lastConversationId = 0;
+	int _lastConversationButton = 0;
+	Common::Rect _focusedControl;
+	Graphics::ManagedSurface _focusBacking;
 	bool _activeMovieOnBlankScreen = false;
 	bool _activeMovieCursorHidden = false;
 	bool _activeMovieCursorWasVisible = false;
 	bool _activeMoviePaused = false;
 	bool _sceneChoiceActive = false;
 	bool _mapControlsActive = false;
-	bool _suppressClickHandling = false;
 	bool _titleButtonsActive = false;
-	bool _systemButtonsVisible = false;
 	int _systemSaveLoadSlotActionMode = 0;
 	int _systemWaveVolume = 0xffff;
 	bool _titleLoadSlotsActive = false;
