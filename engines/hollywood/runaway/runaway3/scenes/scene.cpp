@@ -32,11 +32,13 @@ const Room *findRoom(uint id) {
 	static const Room *const rooms[] = {
 		&kScene1010, &kScene1020, &kScene1030, &kScene1040, &kScene1050, &kScene1060,
 		&kScene1070, &kScene1080, &kScene1090, &kScene1100, &kScene1110, &kScene1120,
-		&kScene2020, &kScene2030, &kScene2040, &kScene2050, &kScene2070,
-		&kScene2080, &kScene2100, &kScene2150, &kScene2160, &kScene2190, &kScene2200, &kScene2990,
+		&kScene2010, &kScene2020, &kScene2030, &kScene2040, &kScene2050, &kScene2070,
+		&kScene2080, &kScene2100, &kScene2110, &kScene2120, &kScene2130, &kScene2140,
+		&kScene2150, &kScene2160, &kScene2190, &kScene2200, &kScene2990,
 		&kScene3010, &kScene3020, &kScene3030, &kScene3060, &kScene3070,
 		&kScene3080, &kScene3090, &kScene3100, &kScene3110, &kScene3120, &kScene3150,
-		&kScene5010, &kScene5030, &kScene5040, &kScene6020, &kScene6030, &kScene7010};
+		&kScene5010, &kScene5030, &kScene5040,
+		&kScene6010, &kScene6020, &kScene6030, &kScene6040, &kScene6050, &kScene6060, &kScene7010};
 	for (const Room *room : rooms) {
 		if (room->id == id)
 			return room;
@@ -56,6 +58,12 @@ bool RunawayEngine::loadRoom(const Room &room) {
 	_routes.clear();
 	_archive.close();
 	uint background = room.backgroundChunk;
+	if (room.id == kPhotos && _state.flags[kHospitalPhase])
+		background = 2;
+	if (room.id == kTreatment && _state.flags[kPoolState] == 1)
+		background = 28;
+	if (room.id == kDucts)
+		background = _state.flags[kDuctEntrance];
 	if (room.id == kCabinExterior && _state.flags[kGabboAtBridge])
 		background = 20;
 	if (room.id == kBasement)
@@ -73,13 +81,22 @@ bool RunawayEngine::loadWalkMap(const Room &room) {
 	uint mask = room.maskChunk;
 	uint routes = room.routeChunk;
 	// These archives supply a new mask, colour tables and routes as a set.
-	if (room.id == kBasement && _state.flags[kAngelFell]) {
+	if (room.id == kTreatment && _state.flags[kPoolState] == 1) {
+		mask = 4;
+		routes = 6;
+	} else if (room.id == kBasement && _state.flags[kAngelFell]) {
 		mask = 7;
 		routes = 9;
 	} else if ((room.id == kCryptExterior && _state.flags[kAgathaOutside]) ||
 			(room.id == kCemeteryEntrance && _state.flags[kLuanneLeft])) {
 		mask = 4;
 		routes = 6;
+	} else if (room.id == kCorridor && _state.flags[kHospitalPhase]) {
+		// Chuck is gone. Ernie leaves the corridor to cover for Palmer.
+		if (_state.flags[kHospitalPhase] == kMedicated) {
+			mask = 35;
+			routes = 37;
+		}
 	} else if (room.id == kCorridor && _state.flags[kChuckState]) {
 		mask = _state.flags[kChuckState] == 1 ? 29 : 32;
 		routes = mask + 2;
@@ -117,9 +134,12 @@ void RunawayEngine::enter(SceneId id, Common::Point position, byte facing) {
 		_music.stop();
 		_musicCue.stop();
 	}
-	const bool changeScore = (isChapter1(id) && !stayOutside && !stayInCrypt) ||
+	const bool changeScore = (id / 1000 == 6 && id != _state.room) ||
+		(isChapter1(id) && !stayOutside && !stayInCrypt) ||
 		(isChapter3(id) && (id == kPhoneCall || id == kSheriff || _state.room == kSheriff ||
 			isCabinExterior(id) != isCabinExterior(_state.room)));
+	if (id == kDucts || id == kGrille || id == kBars)
+		_music.stop();
 	if (changeScore || id == kBedroom || _state.room == kBedroom || id == kCasino || _state.room == kCasino ||
 			id == kPalmer || _state.room == kPalmer || id == kSession || id == kAlley || id == kLadder)
 		_music.stop();
@@ -141,7 +161,7 @@ void RunawayEngine::enter(SceneId id, Common::Point position, byte facing) {
 	_state.facing = facing;
 	_walk.reset(position);
 	_camera = Common::Point(0, position.y >= kHeight ? _background.h - kHeight : 0);
-	if (id == kCemeteryPath || id == kGallery || id == kCemeteryEntrance || id == kCabinExterior)
+	if (id == kTreatment || id == kCemeteryPath || id == kGallery || id == kCemeteryEntrance || id == kCabinExterior)
 		updateCamera();
 	else
 		setCameraX(position.x - kWidth / 2);
@@ -154,7 +174,7 @@ void RunawayEngine::enter(SceneId id, Common::Point position, byte facing) {
 	if (id == kCorridor) {
 		_steamFrame = _chuckFrame = _gestureRepeats = 0;
 		_chuckReverse = false;
-		_corridorDelay = _state.flags[kChuckState] == 2 ? _random.getRandomNumberRng(1, 30) * 1000 / kChapter2FrameTime :
+		_corridorDelay = !_state.flags[kHospitalPhase] && _state.flags[kChuckState] == 2 ? _random.getRandomNumberRng(1, 30) * 1000 / kChapter2FrameTime :
 			_random.getRandomNumberRng(36, 74) * 3;
 	}
 	if (id == kRecreation)
@@ -166,12 +186,15 @@ void RunawayEngine::enter(SceneId id, Common::Point position, byte facing) {
 	_verb = kLook;
 	if (!_speaking)
 		_subtitle.clear();
-	_time = _system->getMillis();
+	_time = _commandTime = _system->getMillis();
+	_officeDelay = 0;
 }
 
 void RunawayEngine::setCameraX(int x) {
 	// Some cemetery backgrounds extend past the edges of the visible scene.
-	if (_state.room == kGrave)
+	if (_state.room == kTreatment && _state.flags[kPoolState] == 1)
+		_camera.x = _background.w - kWidth;
+	else if (_state.room == kGrave)
 		_camera.x = 0;
 	else if (_state.room == kCemeteryEntrance)
 		_camera.x = CLIP(x, 0, 608);
@@ -183,7 +206,11 @@ void RunawayEngine::setCameraX(int x) {
 
 void RunawayEngine::updateCamera() {
 	const int x = _state.position.x;
-	if (_state.room == kCemeteryPath) {
+	if (_state.room == kTreatment) {
+		// The close-up at the bottom of the pool has a fixed viewport.
+		_camera.y = _state.flags[kPoolState] == 1 ? 360 : CLIP<int>(_state.position.y - 366, 0, 360);
+		setCameraX(x - kWidth / 2);
+	} else if (_state.room == kCemeteryPath) {
 		// Gina's walk between x=200 and x=1390 spans the entire camera range.
 		setCameraX(60 + ((x - 200) * 250 + 595) / 1190);
 	} else if (_state.room == kGallery) {
@@ -273,6 +300,24 @@ float RunawayEngine::playerScale(Common::Point pos) const {
 	case kUrnChamber:
 		scale = 0.91743f * pos.y + 340.367f;
 		break;
+	case kScaffold:
+		if (pos.y >= 820)
+			return 0.84f;
+		scale = pos.x < 702 ? 0.047414f * pos.x + 336.716f : -0.021212f * pos.x + 384.891f;
+		break;
+	case kFinnegan:
+		scale = 0.316456f * pos.x + 628.165f;
+		break;
+	case kLaundry:
+		if (pos.y >= 1183)
+			scale = 0.606838f * pos.y - 388.889f;
+		else if (pos.y >= kHeight)
+			scale = 1.490566f * pos.y - 1434.340f;
+		else if (pos.y < 300)
+			scale = (281 - pos.y) * 70.0f / 11 + 270;
+		else
+			scale = MIN(1000.0f, -0.193208f * pos.x + 1.809308f * pos.y - 326.939f);
+		break;
 	case kAlley:
 		if (pos.y < 436)
 			scale = 4.84127f * pos.y - 1690.794f;
@@ -282,7 +327,10 @@ float RunawayEngine::playerScale(Common::Point pos) const {
 			scale = 2.06522f * pos.y - 383.696f;
 		break;
 	case kLadder:
-		scale = MIN(1000.0f, 0.12618f * pos.x + 1.49431f * pos.y - 1186.162f);
+		if (_state.flags[kChapter6Phase] && pos.y < kHeight)
+			scale = CLIP(5833.14f - 0.80982f * pos.x - 8.27586f * pos.y, 280.0f, 1000.0f);
+		else
+			scale = MIN(1000.0f, 0.12618f * pos.x + 1.49431f * pos.y - 1186.162f);
 		break;
 	case kTent:
 		if (pos.y < kHeight)
@@ -298,6 +346,20 @@ float RunawayEngine::playerScale(Common::Point pos) const {
 	case kIroningRoom:
 		scale = 0.04901f * pos.x + 2.12633f * pos.y - 384.557f;
 		break;
+	case kTreatment:
+		if (_state.flags[kPoolState] == 1)
+			scale = 0.32782f * pos.y - 0.00214f * pos.x + 137.88714f;
+		else if (pos.x >= 1112 || pos.y > 586)
+			scale = 0.31292f * pos.y + 0.16592f * pos.x - 47.87088f;
+		else
+			scale = 0.19137f * pos.y - 0.02971f * pos.x + 240.89152f;
+		return CLIP(scale, 200.0f, 1000.0f) / 1000;
+	case kKurgan:
+		scale = pos.y < 872 ? 2.58333f * pos.y - 1392.66663f : 3.58974f * pos.y - 2270.25635f;
+		return MAX(550.0f, scale) / 1000;
+	case kGrille:
+		scale = 2.1771f * pos.y + 0.019f * pos.x - 403.57f;
+		return CLIP(scale, 160.0f, 1000.0f) / 1000;
 	case kCorridor:
 		if (pos.x < 1368)
 			scale = 0.082f * pos.x + 3.1024f * pos.y - 1081.52f;
@@ -339,6 +401,8 @@ void RunawayEngine::walkInView(Common::Point target, byte facing, uint32 speech,
 	if (!running())
 		return;
 	Common::Array<byte> floor;
+	if (projectToFloor && (_state.room == kGoldenChicken || (_state.room == kLaundry && _state.flags[kUsingLaundryWindow])))
+		return;
 	if (projectToFloor && (_state.room == kCorridor || _state.room == kCabinBedroom || _state.room == kCabinExterior)) {
 		// Some zones are reserved for scripted walks through exits.
 		floor = _maps;
@@ -353,7 +417,9 @@ void RunawayEngine::walkInView(Common::Point target, byte facing, uint32 speech,
 	}
 	const RunawayWalkMap map(_background.w, _mask.size() / _background.w, _mask, floor.empty() ? _maps : floor, &_routes, 51);
 	if (projectToFloor) {
-		if (_state.room == kGallery)
+		if (_state.room == kScaffold)
+			target.x = CLIP<int>(target.x, 692, 1094);
+		else if (_state.room == kGallery)
 			target.x = CLIP<int>(target.x, 386, 1238);
 		else if (_state.room == kChapel)
 			target.x = CLIP<int>(target.x, 350, _state.flags[kTrapdoorOpen] ? 912 : 1005);
@@ -395,6 +461,12 @@ void RunawayEngine::walkInView(Common::Point target, byte facing, uint32 speech,
 			_state.facing = up ? 1 : 5;
 		}
 	}
+	if (_state.room == kLaundry && !_camera.y && _animation < 0 && target.x >= 0 && target.x < kWidth &&
+			target.y >= 0 && target.y < kHeight) {
+		const bool up = _maps[_mask[target.y * kWidth + target.x]] == 2;
+		if (up != (_state.flags[kFreightLiftUp] != 0))
+			rideFreightLift(up);
+	}
 	walkSegment(map, target, facing, speech);
 }
 
@@ -415,6 +487,8 @@ void RunawayEngine::walkSegment(const RunawayWalkMap &map, Common::Point target,
 }
 
 void RunawayEngine::walkTo(int x, int y, byte facing) {
+	if (_state.room == kLaundry && ((y >= kHeight) != (_camera.y != 0)))
+		turnInLaundry();
 	if (_state.room == kRecreation && ((y >= kHeight) != (_camera.y != 0)))
 		turnInRecreation();
 	if (_state.room == kCabinInterior && ((y >= kHeight) != (_camera.y != 0)))
@@ -485,10 +559,31 @@ byte RunawayEngine::hotspotRun(Common::Point pos, int &right) const {
 		return kTurnAround;
 	if (isChapter3(_state.room))
 		return chapter3Spot(spot);
+	if (_state.room == kTreatment) {
+		if (spot == 6 && hasItem(kBowl))
+			return 7;
+		if (spot == 2 && _state.flags[kTakenShackles])
+			return 4;
+		if ((spot == 12 && hasItem(kForceps)) || (spot == 13 && (hasItem(kHose) || _state.flags[kPoolDrawer] == 2)))
+			return 0;
+	}
+	if (_state.room == kDucts) {
+		if (spot > 4)
+			return spot == _spot + 4 ? _spot : 0;
+		if (spot == 4 && !_state.flags[kFoundTreatment])
+			return 0;
+	}
+	if (_state.room == kBars) {
+		if (spot == 3 && !_state.flags[kAttachedShackles])
+			return 0;
+		if (spot == 6)
+			return _state.flags[kAttachedShackles] ? 3 : 2;
+	}
 	if (_state.room == kRecreation) {
 		if (_maps[color] == (_camera.y ? 12 : 8))
 			return kTurnAround;
 		switch (spot) {
+		case 3: return _state.flags[kHospitalPhase] == kMedicated ? 4 : 3;
 		case 7:
 		case 22: return hasItem(kClips) ? 0 : spot;
 		case 34: return 17;
@@ -503,7 +598,7 @@ byte RunawayEngine::hotspotRun(Common::Point pos, int &right) const {
 	if (_state.room == kCasino) {
 		if (spot == 9 && (!_state.flags[kSeenScales] || hasItem(kWeight)))
 			return 4;
-		if (spot == 5 && hasItem(kTube))
+		if (spot == 5 && (hasItem(kTube) || _state.flags[kVacuumState]))
 			return 8;
 	}
 	if (_state.room == kTent) {
@@ -512,8 +607,37 @@ byte RunawayEngine::hotspotRun(Common::Point pos, int &right) const {
 		if (spot == 5 && _state.flags[kGrenadeUSB])
 			return 4;
 	}
-	if (_state.room == kLadder && spot >= 7)
+	if (_state.room == kLadder) {
+		if (_camera.y && spot >= 7)
+			return 0;
+		if (!_camera.y && spot != 2 && spot < 7)
+			return 0;
+	}
+	if (_state.room == kScaffold && spot == 4 && _state.flags[kTakenIronHook])
 		return 0;
+	if (_state.room == kGoldenChicken) {
+		if (spot == 2 && _state.flags[kTestedRubble] == 2)
+			return 0;
+		if (spot == 3 && (_state.flags[kTestedRubble] != 2 || _state.flags[kTakenBills]))
+			return 0;
+	}
+	if (_state.room == kLaundry) {
+		if (_state.flags[kUsingLaundryWindow]) {
+			if ((spot == 16 || spot == 20) && !_state.flags[kFoundScarf])
+				return 16;
+			if (spot == 17 || spot == 20)
+				return 17;
+			return spot == 15 ? 15 : 0;
+		}
+		if (_maps[color] == (_camera.y ? 7 : 6) || (!spot && pos.y - _camera.y >= kHeight - 38))
+			return kTurnAround;
+		if (spot == 18 || spot == 19)
+			return spot == (_state.flags[kFreightLiftUp] ? 19 : 18) ? 5 : 0;
+		if (spot == 7 && !_state.flags[kIronedSuit])
+			return 0;
+		if (spot >= 15)
+			return 0;
+	}
 	if (_state.room == kIroningRoom) {
 		// The cord and funnel appear on the second visit in chapter 6.
 		if (spot == 8 || spot == 9)
@@ -529,23 +653,26 @@ byte RunawayEngine::hotspotRun(Common::Point pos, int &right) const {
 			return kTurnAround;
 		if (!_demo) {
 			// After the performance Marcelo is asleep in the other bed.
-			const bool asleep = _state.flags[kCasinoUnlocked];
+			const bool asleep = !_state.flags[kHospitalPhase] && _state.flags[kCasinoUnlocked];
+			const bool miming = _state.flags[kHospitalPhase] != kFirstVisit;
+			if (miming && spot >= 26 && spot <= 31 && _state.flags[kMime] != 4 && _state.flags[kMime] != 7)
+				return 26;
 			switch (spot) {
 			case 1:
 			case 22:
-			case 23: if (asleep) return 0; break;
+			case 23: if (asleep || miming) return 0; break;
 			case 13:
-			case 14: if (asleep) return 11; break;
-			case 21: if (asleep) return 5; break;
+			case 14: if (asleep || miming) return 11; break;
+			case 21: if (asleep || miming) return 5; break;
 			case 24:
-			case 25: if (asleep) return 18; break;
+			case 25: if (asleep || miming) return 18; break;
 			case 17:
-			case 26:
+			case 26: return miming ? spot : 0;
 			case 27: return 0;
 			case 28: return 15;
-			case 29:
+			case 29: return miming ? 26 : 19;
 			case 30: return 19;
-			case 31: return 16;
+			case 31: return miming ? 26 : 16;
 			case 32: return asleep ? 27 : 4;
 			case 33: return asleep ? 27 : 5;
 			case 34: return asleep ? 27 : 8;
@@ -589,6 +716,10 @@ Common::U32String RunawayEngine::hotspotName(byte id) const {
 		static const uint labels[] = {189, 155, 156, 190, 158};
 		return _strings.caption(7, 0, labels[id - kHelpButton]);
 	}
+	if (_state.room == kIncinerator && id == 2)
+		id = 10 + _state.flags[kSeenMorgueDoor];
+	if (_state.room == kOffice && id == 9 && _state.flags[kSeenBust])
+		id = 15;
 	if (isChapter1(_state.room))
 		id = chapter1Label(id);
 	return _strings.caption(1, roomNumber(_state.room), id);
@@ -697,6 +828,8 @@ void RunawayEngine::doAction(byte spot, Verb verb, Common::Point position) {
 			turnInCabin(!_camera.y);
 		else if (_state.room == kTent)
 			turnInTent();
+		else if (_state.room == kLaundry)
+			turnInLaundry();
 		else if (_state.room == kRecreation)
 			turnInRecreation();
 		else
@@ -706,6 +839,15 @@ void RunawayEngine::doAction(byte spot, Verb verb, Common::Point position) {
 
 	const byte item = _held;
 	_held = 0;
+	if (!item && isVentilationFan(_state.room, spot)) {
+		fanAction(verb);
+		return;
+	}
+	if (_bank == 2 && item == kKurganBody && !(_state.room == kOffice && spot == 2) && _state.room != kTelevision) {
+		inventoryLine(88, _state.flags[kTriedChecklist] ? _random.getRandomNumber(3) : 0);
+		_state.flags[kTriedChecklist] = 1;
+		return;
+	}
 	switch (_state.room) {
 	case kCemeteryPath: cemeteryPathAction(spot, verb, item); break;
 	case kCryptExterior: cryptExteriorAction(spot, verb, item); break;
@@ -719,6 +861,13 @@ void RunawayEngine::doAction(byte spot, Verb verb, Common::Point position) {
 	case kCemeteryEntrance: cemeteryEntranceAction(spot, verb, item); break;
 	case kCrack: crackAction(spot, verb, item); break;
 	case kGrave: graveAction(spot, verb, item); break;
+	case kTreatment: treatmentAction(spot, verb, item); break;
+	case kOffice: officeAction(spot, verb, item); break;
+	case kDucts: ductsAction(spot, verb, item); break;
+	case kBars: barsAction(spot, verb, item); break;
+	case kGrille: grilleAction(spot, verb, item); break;
+	case kKurgan: kurganAction(spot, verb, item); break;
+	case kIncinerator: incineratorAction(spot, verb, item); break;
 	case kCorridor: corridorAction(spot, verb, item); break;
 	case kCasino: casinoAction(spot, verb, item); break;
 	case kRecreation: recreationAction(spot, verb, item); break;
@@ -733,6 +882,9 @@ void RunawayEngine::doAction(byte spot, Verb verb, Common::Point position) {
 	case kBackPorch: backPorchAction(spot, verb, item); break;
 	case kShed: shedAction(spot, verb, item); break;
 	case kCabinInterior: cabinInteriorAction(spot, verb, item); break;
+	case kScaffold: scaffoldAction(spot, verb, item); break;
+	case kLaundry: laundryAction(spot, verb, item); break;
+	case kGoldenChicken: barAction(spot, verb, item); break;
 	case kAlley: alleyAction(spot, verb, item); break;
 	case kLadder: ladderAction(spot, verb, item); break;
 	case kTent: tentAction(spot, verb, item); break;
@@ -743,6 +895,14 @@ void RunawayEngine::doAction(byte spot, Verb verb, Common::Point position) {
 }
 
 void RunawayEngine::drawRoom() {
+	if (_state.room == kLadder && _state.flags[kChapter6Phase]) {
+		if (_animation == 6)
+			_camera.y = 632 - _frame * 8;
+		else if (_animation == 11)
+			_camera.y = 280 - _frame * 35;
+		else if (_animation == 7)
+			_camera.y = (_frame - 26) * 632 / 18;
+	}
 	if (_state.room == kBennett)
 		_camera.y = _animation == 8 || (_animation < 0 && _speaking && !_npc) ? kHeight : 0;
 	const Common::Rect view(_camera.x, _camera.y, _camera.x + kWidth, _camera.y + kHeight);
@@ -760,6 +920,11 @@ void RunawayEngine::drawRoom() {
 	case kCemeteryEntrance: drawCemeteryEntrance(); break;
 	case kCrack: break;
 	case kGrave: drawGrave(); break;
+	case kTreatment: drawTreatment(); break;
+	case kOffice: drawOffice(); break;
+	case kDucts: drawDucts(); break;
+	case kBars: drawBars(); break;
+	case kGrille: drawGrille(); break;
 	case kCorridor: drawCorridor(); break;
 	case kCasino: drawCasino(); break;
 	case kGabbo: drawGabbo(); break;
@@ -789,6 +954,10 @@ void RunawayEngine::drawRoom() {
 	case kShed: drawShed(); break;
 	case kSheriff: drawSheriff(); break;
 	case kCabinInterior: drawCabinInterior(); break;
+	case kScaffold: drawScaffold(); break;
+	case kFinnegan: drawFinnegan(); break;
+	case kLaundry: drawLaundry(); break;
+	case kGoldenChicken: drawBar(); break;
 	case kAlley: drawAlley(); break;
 	case kLadder: drawLadder(); break;
 	case kSession: drawSession(); break;

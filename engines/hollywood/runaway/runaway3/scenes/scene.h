@@ -31,13 +31,15 @@ enum SceneId {
 	kCemeteryPath = 1010, kCryptExterior = 1020, kCrypt = 1030, kAngel = 1040,
 	kBasement = 1050, kUrnChamber = 1060, kGallery = 1070, kChapel = 1080,
 	kWorkshop = 1090, kGrave = 1100, kCemeteryEntrance = 1110, kCrack = 1120,
-	kCorridor = 2020, kCasino = 2030, kKurgan = 2040, kIncinerator = 2050, kGabbo = 2070,
-	kRecreation = 2080, kBedroom = 2100, kPalmer = 2150, kTelevision = 2160,
+	kTreatment = 2010, kCorridor = 2020, kCasino = 2030, kKurgan = 2040, kIncinerator = 2050, kGabbo = 2070,
+	kRecreation = 2080, kBedroom = 2100, kOffice = 2110, kDucts = 2120, kBars = 2130, kGrille = 2140,
+	kPalmer = 2150, kTelevision = 2160,
 	kBlackboard = 2190, kPhotos = 2200, kEnd = 2990,
 	kCabinExterior = 3010, kCabinBedroom = 3020, kPhoneCall = 3030, kUnderCabinet = 3060, kCabinBathroom = 3070,
 	kBennett = 3080, kCabinHallway = 3090, kBackPorch = 3100, kShed = 3110, kSheriff = 3120, kCabinInterior = 3150,
 	kSession = 5010, kTent = 5030, kCamp = 5040,
-	kAlley = 6020, kLadder = 6030, kIroningRoom = 7010, kHelpRoom = 8010
+	kScaffold = 6010, kAlley = 6020, kLadder = 6030, kFinnegan = 6040, kLaundry = 6050, kGoldenChicken = 6060,
+	kIroningRoom = 7010, kHelpRoom = 8010
 };
 
 // Scene numbers, speech banks and caption banks have different orders.
@@ -61,6 +63,11 @@ inline bool isCemeteryExterior(SceneId id) {
 		id == kGallery || id == kCrack || id == kCemeteryEntrance;
 }
 
+inline bool isVentilationFan(SceneId id, byte spot) {
+	return (id == kKurgan && (spot == 3 || spot == 8 || spot == 9)) ||
+		(id == kIncinerator && (spot == 3 || spot == 7));
+}
+
 inline bool isChapter3(SceneId id) {
 	return id / 1000 == 3;
 }
@@ -81,9 +88,14 @@ inline uint roomNumber(SceneId id) {
 	return id / 10 % 100;
 }
 
+enum HospitalPhase {
+	kFirstVisit, kPlanningEscape, kMedicated
+};
+
 enum Item {
 	kNone, kFlower, kBox, kMachete, kMints, kBoard, kMarker, kElastics, kClips,
-	kWeight, kPlans, kFlashlight, kCandles = 16, kTube = 18, kChips = 22, kPill, kFunnel = 25, kKey
+	kWeight, kPlans, kFlashlight, kForceps, kIronBar, kHose, kBowl, kCandles, kVacuum, kTube,
+	kShackles, kPen, kPhotocopy, kChips, kPill, kKurganBody, kFunnel, kKey
 };
 
 // Inventory numbers are local to the currently loaded resource bank.
@@ -97,7 +109,10 @@ enum CabinItem {
 	kBow, kBoot, kDivingMask, kWireCutters, kBoxingGloves, kPendant, kPaddle, kNote
 };
 
-enum AlleyItem { kAlleyFunnel = 1, kSpray = 5 };
+enum AlleyItem {
+	kAlleyFunnel = 1, kBlowtorch, kSilkScarf, kBriefcase, kSpray, kTrophy, kScript, kFlyers, kSuit,
+	kGasMask, kRubble, kPlan, kBills, kIronHook, kHammer, kTenMillion, kTray
+};
 
 enum CampItem {
 	kTrantonite = 1, kCoconut, kArmyMachete, kGlue, kGrenade, kKnife, kBeltGun, kBootGun, kCigar
@@ -194,6 +209,31 @@ enum Flag {
 	kTriedArmchair, kReadNewspaper, kTriedPaper, kPaperAlternatives, kSeenBathroom,
 	kTakenPaddle, kTriedCooking, kTriedUtensils, kSeenCabinFridge, kTriedCabinFridge, kSeenKitchenCabinet,
 	kTriedKitchenCabinet, kSeenCoffeeMaker, kAskedCoffee, kTriedCoffee, kTriedMakingCoffee,
+	// Version 1 saves end immediately before the hospital return.
+	kHospitalPhase, kAskedPen, kAskedAboutKurgan, kAskedAboutEscape, kGabboReturn,
+	kDuctEntrance, kSeenDucts, kFoundTreatment, kPoolState, kPoolDrawer, kTriedPoolDrawer, kSeenPool,
+	kSeenTreatmentVent, kSeenHose, kTriedForceps, kSeenHole, kTriedHole, kSeenCart, kTriedControls,
+	kSeenTable, kTriedTreatmentTable, kSeenTubs, kTriedTubs, kTriedClimb, kSeenPoolExit, kTakenShackles,
+	kBowlState, kVacuumState, kExaminedVacuum, kExaminedPen, kExaminedCopy,
+	kOpenedHatch, kTriedKurganHatch, kCutNail, kCopiedTattoo, kSeenLadder, kSeenBrokenLadder,
+	kTriedMovingKurgan, kTriedKurganDoor, kSeenIncinerator, kSeenFreightLift, kSeenMorgueDoor,
+	kSeenBars, kAttachedShackles, kSeenBarLock, kBentBars, kSeenCable, kRiggedCable,
+	kSeenOffice, kSeenCoffee, kTriedCoffeeCup, kSeenOfficeBennett, kSeenDiplomas, kSeenOfficePainting,
+	kSeenBust, kSeenCamera, kSeenFilingCabinet, kTriedCabinet, kSeenTreatmentBed, kMime, kPlayedMimes, kSeenMime, kGuessedMovie,
+	kAskedErnieChuck, kAskedErnieBennett, kAskedOfficeColor, kTriedVacuumBennett, kLookedAtCopy,
+	kMetMickey, kAskedMickey, kAskedExam, kAskedShow, kAskedFuture, kKnowsPill, kAskedAboutPill,
+	kCanGiveChips, kAskedAboutErnie, kAskedElvis, kAskedPayment, kMetGuard, kSeenBasketInBedroom,
+	kTriedMeltingWax, kOfferedVacuum, kTriedBedroomRadiator, kBennettPhoto, kPalmerPhoto, kPalmerPhotoAfterQuiz,
+	kFanAction, kTriedChecklist, kTableAction, kPaintingAction, kTriedPainting, kBennettAction, kTriedBennett,
+	kChapter6Phase, kCalledFinnegan, kPitchedStory, kAskedAppointment, kAskedSign, kAskedRoof, kAskedIdeas, kMetFinnegan,
+	kStoryProgress, kAskedAboutJob, kAskedAboutTrophy, kAskedAboutTheft, kKnowsWinner, kAskedCans, kGotScript,
+	kSeenUpperAlley, kSeenShutter, kSeenScaffold, kSeenAlleyEnd, kTriedAlleyEnd, kTakenIronHook,
+	kMetJonah, kAskedActing, kImitatedBrian, kNeedsScript, kAskedChicken, kAskedHunger,
+	kVisitedBar, kSeenBarExit, kSeenTrophy, kTriedTrophy, kTriedSwap, kTestedRubble, kTakenBills,
+	kFoundScarf, kTakenFlyers, kTakenSuit, kSeenBuckets, kSeenLaundryIron, kTriedLaundryIron,
+	kOpenedLaundryDoor, kSeenLaundryDoor, kTriedLaundryDoor, kSeenLaundryChute, kCheckedLaundryTank,
+	kTalkedToGina, kIronedSuit, kAskedGinaSuit, kTriedLaundryExit, kEnteredLaundry, kAskedGinaMovie, kUsingLaundryWindow, kLaundryUnlocked, kFreightLiftUp,
+	kPaintedCase, kCaseContents, kLightRubble, kSeenCans, kOpenedCans,
 	kFlagCount
 };
 
@@ -206,12 +246,14 @@ struct Room {
 
 extern const Room kScene1010, kScene1020, kScene1030, kScene1040, kScene1050, kScene1060;
 extern const Room kScene1070, kScene1080, kScene1090, kScene1100, kScene1110, kScene1120;
-extern const Room kScene2020, kScene2030, kScene2040, kScene2050, kScene2070, kScene2080;
-extern const Room kScene2100, kDemoBedroom, kScene2150, kScene2160, kScene2190, kScene2200, kScene2990;
+extern const Room kScene2010, kScene2020, kScene2030, kScene2040, kScene2050, kScene2070, kScene2080;
+extern const Room kScene2100, kDemoBedroom, kScene2110, kScene2120, kScene2130, kScene2140;
+extern const Room kScene2150, kScene2160, kScene2190, kScene2200, kScene2990;
 
 extern const Room kScene3010, kScene3020, kScene3030, kScene3060, kScene3070;
 extern const Room kScene3080, kScene3090, kScene3100, kScene3110, kScene3120, kScene3150;
-extern const Room kScene5010, kScene5030, kScene5040, kScene6020, kScene6030, kScene7010;
+extern const Room kScene5010, kScene5030, kScene5040;
+extern const Room kScene6010, kScene6020, kScene6030, kScene6040, kScene6050, kScene6060, kScene7010;
 
 const Room *findRoom(uint id);
 

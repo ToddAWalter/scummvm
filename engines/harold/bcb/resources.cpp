@@ -24,6 +24,7 @@
 #include "common/stream.h"
 #include "common/system.h"
 #include "common/textconsole.h"
+#include "graphics/screen.h"
 #include "graphics/surface.h"
 #include "harold/bcb/bcb.h"
 #include "harold/bcb/script.h"
@@ -50,6 +51,12 @@ bool BCBEngine::initializeSearchPaths() {
 
 	for (int i = 0; i < 5; ++i)
 		_discFiles[i].addSubDirectoryMatching(gameDataDir, Common::String::format("bcb%d", i + 1), 0, 8);
+
+	if (_gameDescription->desc.platform == Common::kPlatformMacintosh) {
+		_sharedImages.addSubDirectoryMatching(gameDataDir, "select", 0, 2);
+		_sharedImages.addSubDirectoryMatching(gameDataDir, "bmp", 0, 2);
+		_sharedImages.addSubDirectoryMatching(gameDataDir, "pict", 0, 2);
+	}
 
 	return _programFiles.hasFile("check.bin");
 }
@@ -106,6 +113,19 @@ Common::SeekableReadStream *BCBEngine::createDiscImageReadStream(int discNumber,
 			Common::SeekableReadStream *stream = createDiscReadStream(sourceDisc, resolvedPath.c_str());
 			if (stream)
 				return stream;
+		}
+	}
+	if (_gameDescription->desc.platform == Common::kPlatformMacintosh &&
+			(fallbackPath.hasPrefix("bmp/select/") || fallbackPath.hasPrefix("bmp/comp/"))) {
+		for (int i = 0; i < pathCount; ++i) {
+			const Common::Path path(paths[i], '/');
+			const char *root = paths[i].hasPrefix("pict/") ? "pict" : (fallbackPath.hasPrefix("bmp/select/") ? "bmp/select" : "bmp");
+			const Common::Path name = path.relativeTo(Common::Path(root, '/'));
+			Common::SeekableReadStream *stream = Common::MacResManager::openFileOrDataFork(name, _sharedImages);
+			if (stream) {
+				resolvedPath = paths[i];
+				return stream;
+			}
 		}
 	}
 	return nullptr;
@@ -176,15 +196,17 @@ Graphics::Surface *BCBEngine::loadProgramBitmap(const char *fileName) {
 
 const Graphics::Surface *BCBEngine::getUiBitmap(const char *fileName) {
 	const bool isChip = !strcmp(fileName, "16mchip.bmp");
-	Graphics::Surface *&bitmap = isChip ? _chipBitmap : _uiBitmap;
-	if (bitmap && ((!isChip && _uiBitmapName != fileName) || bitmap->format != g_system->getScreenFormat())) {
+	const bool isMap = _cinematicLayout && !strcmp(fileName, "16mmap.bmp");
+	const bool shared = !isChip && !isMap;
+	Graphics::Surface *&bitmap = isChip ? _chipBitmap : (isMap ? _mapBitmap : _uiBitmap);
+	if (bitmap && ((shared && _uiBitmapName != fileName) || bitmap->format != g_system->getScreenFormat())) {
 		bitmap->free();
 		delete bitmap;
 		bitmap = nullptr;
 	}
 	if (!bitmap) {
 		bitmap = loadProgramBitmap(fileName);
-		if (!isChip)
+		if (shared)
 			_uiBitmapName = fileName;
 	}
 	return bitmap;
@@ -260,11 +282,16 @@ void BCBEngine::checkCurrentMediaPathReady() {
 	freeSceneChoiceBacking();
 	_sceneChoiceActive = false;
 
-	Graphics::Surface blackScreen;
-	blackScreen.create(640, 480, g_system->getScreenFormat());
-	blackScreen.fillRect(Common::Rect(0, 0, 640, 480), blackScreen.format.RGBToColor(0, 0, 0));
-	blitScreenWithLineReveal(blackScreen);
-	blackScreen.free();
+	if (_cinematicLayout) {
+		_screen->fillRect(Common::Rect(640, 480), g_system->getScreenFormat().RGBToColor(0, 0, 0));
+		_screen->update();
+	} else {
+		Graphics::Surface blackScreen;
+		blackScreen.create(640, 480, g_system->getScreenFormat());
+		blackScreen.fillRect(Common::Rect(0, 0, 640, 480), blackScreen.format.RGBToColor(0, 0, 0));
+		blitScreenWithLineReveal(blackScreen);
+		blackScreen.free();
+	}
 
 	_activeMediaDiscNumber = requiredDiscNumber;
 

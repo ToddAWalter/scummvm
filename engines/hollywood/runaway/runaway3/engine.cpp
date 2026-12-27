@@ -69,6 +69,10 @@ Common::Error RunawayEngine::run() {
 			startDemo();
 		else if (boot == 9990)
 			playEnding();
+		else if (boot == 4)
+			startChapter4();
+		else if (boot == 6 || (boot >= 6010 && boot <= 6060 && findRoom(boot)))
+			startChapter6(boot);
 		else if (boot == 5)
 			startChapter5();
 		else if (boot == 3 || (boot >= 3010 && boot <= 3014) || (boot >= 3020 && boot <= 3025) ||
@@ -215,6 +219,8 @@ void RunawayEngine::tick() {
 		_toolbarTime -= MIN(_toolbarTime, elapsed);
 	}
 	if (!_inventory) {
+		if (_state.flags[kHospitalPhase])
+			updateHospitalCommands();
 		if (_busy && _choices.empty()) {
 			_idleFrame = _idleWait = 0;
 			_idleReverse = false;
@@ -227,7 +233,13 @@ void RunawayEngine::tick() {
 				advanceSheriff();
 			else if ((!_busy || !_choices.empty()) && (_state.room == kCorridor || _state.room == kBedroom || (!_demo && _state.room != kSession)))
 				advancePlayerIdle();
-			if (_state.room == kGrave && !_busy)
+			if (_state.room == kGoldenChicken) {
+				_npcFrame = (_npcFrame + 1) % 55;
+				if (_state.flags[kTestedRubble] != 2 && (_animation != 4 || _frame < 55 || _frame > 172)) {
+					if (_npcFrame == 0 || _npcFrame == 27)
+						playEffect((_npcFrame ? 107 : 105) + _random.getRandomBit());
+				}
+			} else if (_state.room == kGrave && !_busy)
 				advanceRaven();
 			else if (!_busy && (_state.room == kCrypt || _state.room == kCryptExterior))
 				advanceAgatha();
@@ -247,6 +259,8 @@ void RunawayEngine::tick() {
 				advanceRepairs();
 			else if (_state.room == kBedroom)
 				advanceMarcelo();
+			else if (_state.room == kOffice)
+				advanceOffice();
 			else if (_state.room == kGabbo)
 				advanceGabbo();
 			else if (_state.room == kRecreation) {
