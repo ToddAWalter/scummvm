@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ScummVM 2.8.0git\n"
 "Report-Msgid-Bugs-To: scummvm-devel@lists.scummvm.org\n"
-"POT-Creation-Date: 2026-12-24 01:58+0000\n"
+"POT-Creation-Date: 2026-12-28 01:11+0000\n"
 "PO-Revision-Date: 2026-09-24 09:22+0000\n"
 "Last-Translator: NorwayFun <temuri.doghonadze@gmail.com>\n"
 "Language-Team: Georgian <https://translations.scummvm.org/projects/scummvm/"
@@ -3093,13 +3093,13 @@ msgid "drop-down list"
 msgstr ""
 
 #. I18N: Spoken by text-to-speech for the kind of control a link is
-#: gui/widgets/richtext.cpp:233 gui/widgets/richtext.cpp:329
+#: gui/widgets/richtext.cpp:235 gui/widgets/richtext.cpp:331
 msgctxt "text-to-speech"
 msgid "link"
 msgstr ""
 
 #. I18N: Spoken by text-to-speech for the kind of control a block of text is
-#: gui/widgets/richtext.cpp:240 gui/widgets/scrollcontainer.cpp:119
+#: gui/widgets/richtext.cpp:242 gui/widgets/scrollcontainer.cpp:119
 #, fuzzy
 #| msgid "Skip text"
 msgctxt "text-to-speech"
@@ -9882,23 +9882,31 @@ msgstr ""
 msgid "The Troy minigame is not supported yet. Skipping"
 msgstr ""
 
-#: engines/harold/bcb/options.cpp:58 engines/macs2/dialogs.cpp:36
+#: engines/harold/bcb/options.cpp:64 engines/macs2/dialogs.cpp:36
 #, fuzzy
 #| msgid "Translation"
 msgid "Translation:"
 msgstr "თარგმანი"
 
-#: engines/harold/bcb/options.cpp:59 engines/harold/bcb/options.cpp:65
-msgid ""
-"Select a text translation package. Original language is used when no package "
-"is selected."
+#: engines/harold/bcb/options.cpp:65 engines/harold/bcb/options.cpp:71
+msgid "Choose a translation package or use the original language"
 msgstr ""
 
-#: engines/harold/bcb/options.cpp:68 engines/macs2/dialogs.cpp:39
+#: engines/harold/bcb/options.cpp:74 engines/macs2/dialogs.cpp:39
 #, fuzzy
 #| msgid "<original>"
 msgid "Original"
 msgstr "<ორიგინალი>"
+
+#: engines/harold/bcb/options.cpp:84
+#, fuzzy
+#| msgid "Interact mode"
+msgid "Cinematic mode"
+msgstr "ურთიერთობის რეჟიმი"
+
+#: engines/harold/bcb/options.cpp:84
+msgid "Show full-width videos and overlay choices on scene images"
+msgstr ""
 
 #: engines/harold/metaengine.cpp:79
 msgid "J.B. Harold: Blue Chicago Blues"
