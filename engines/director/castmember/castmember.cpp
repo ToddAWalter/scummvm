@@ -103,6 +103,15 @@ void CastMember::setModified(bool modified) {
 		_isChanged = true;
 }
 
+// Rounded to the nearest pixel
+Common::Point CastMember::scaleRegistrationOffset(int16 width, int16 height) {
+	const Common::Point offset = getRegistrationOffset();
+	const int srcW = MAX<int>(1, _initialRect.width()), srcH = MAX<int>(1, _initialRect.height());
+	const int x = offset.x * width, y = offset.y * height;
+
+	return Common::Point((x + (x < 0 ? -srcW : srcW) / 2) / srcW, (y + (y < 0 ? -srcH : srcH) / 2) / srcH);
+}
+
 Common::Rect CastMember::getBbox() {
 	Common::Rect result(_initialRect);
 	Common::Point offset = getRegistrationOffset();
@@ -117,12 +126,27 @@ Common::Rect CastMember::getBbox(int16 currentWidth, int16 currentHeight) {
 	return result;
 }
 
+bool CastMember::isWithoutFile() {
+	if (_index != -1 || !_cast || g_director->getVersion() < 700)
+		return false;
+	CastMemberInfo *info = getInfo();
+	return !info || info->fileName.empty();
+}
+
 bool CastMember::hasProp(const Common::String &propName) {
+	if (g_director->getVersion() >= 700 && (propName.equalsIgnoreCase("linked") || propName.equalsIgnoreCase("regPoint")))
+		return true;
 	Common::String fieldName = Common::String::format("%d%s", kTheCast, propName.c_str());
 	return g_lingo->_theEntityFields.contains(fieldName) && hasField(g_lingo->_theEntityFields[fieldName]->field);
 }
 
 Datum CastMember::getProp(const Common::String &propName) {
+	if (g_director->getVersion() >= 700 && propName.equalsIgnoreCase("linked")) {
+		CastMemberInfo *info = _cast ? getInfo() : nullptr;
+		return Datum(info && !info->fileName.empty() ? 1 : 0);
+	}
+	if (g_director->getVersion() >= 700 && propName.equalsIgnoreCase("regPoint") && !hasField(kTheRegPoint))
+		return Datum(getRegistrationOffset());
 	Common::String fieldName = Common::String::format("%d%s", kTheCast, propName.c_str());
 	if (g_lingo->_theEntityFields.contains(fieldName)) {
 		return getField(g_lingo->_theEntityFields[fieldName]->field);
@@ -196,7 +220,7 @@ Datum CastMember::getField(int field) {
 		break;
 	case kTheFileName:
 		if (castInfo)
-			d = Datum(castInfo->directory + g_director->_dirSeparator + castInfo->fileName);
+			d = castInfo->fileName.empty() ? Common::String() : castInfo->directory + g_director->_dirSeparator + castInfo->fileName;
 		break;
 	case kTheForeColor:
 		d = (int)getForeColor();

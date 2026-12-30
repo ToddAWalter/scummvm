@@ -182,6 +182,7 @@ public:
 	Lingo *getLingo() const { return _lingo; }
 	Window *getStage() const { return _stage; }
 	Window *getCurrentWindow() const { return _currentWindow; }
+	Window *getFrontWindow() const;
 	Window *getOrCreateWindow(Common::String &name);
 	void forgetWindow(Window *window);
 	bool isWindowRegistered(Window *window) const;
@@ -266,7 +267,6 @@ public:
 	Graphics::PixelFormat _pixelformat;
 
 	uint32 _debugDraw = 0;
-	int _defaultVolume = 255;
 
 public:
 	int _colorDepth;
@@ -314,6 +314,7 @@ public:
 
 	uint16 _key;
 	int _keyCode;
+	Common::KeyCode _heldKey; // Nothing if it is released again
 	byte _keyFlags;
 
 	LingoProfiler *_lingoProfiler = nullptr;
@@ -322,6 +323,7 @@ private:
 	byte _currentPalette[768];
 	uint16 _currentPaletteLength;
 	bool _gammaCorrection;
+	bool _grayscale;	// A monitor without colors, for the versions before D2
 	Lingo *_lingo;
 	uint16 _version;
 

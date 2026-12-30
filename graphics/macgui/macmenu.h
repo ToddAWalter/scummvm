@@ -66,6 +66,8 @@ struct MacMenuItem {
 	bool enabled;
 	bool checked;
 	int checkSymbol;
+	uint16 iconId = 0;				// Has its place in the menu even if there is no such icon
+	Common::Array<uint32> icon;		// The 32 rows of the ICON resource iconId, for the engine to fill
 	Common::Rect bbox;
 
 	MacMenuSubMenu *submenu;
@@ -91,6 +93,13 @@ struct MacMenuData {
 	bool enabled;
 };
 
+enum {
+	kMenuAcceleratorWidth = 24,	// The same for all letters
+	kMenuIconSize = 32,
+	kMenuIconText = 36,			// From the icon to the text
+	kMenuIconHeight = 34
+};
+
 class MacMenu : public BaseMacWindow {
 public:
 	MacMenu(int id, const Common::Rect &bounds, MacWindowManager *wm);
@@ -100,6 +109,7 @@ public:
 	const Common::Rect &getInnerDimensions() override { return _dims; }
 	bool isDirty() override { return _contentIsDirty || _dimensionsDirty; }
 
+	static const char kMenuLiteral = '\x01';	// The next character belongs to the text of the item
 	static Common::StringArray *readMenuFromResource(Common::SeekableReadStream *res);
 	static MacMenu *createMenuFromPEexe(Common::PEResources *exe, MacWindowManager *wm);
 
@@ -128,8 +138,12 @@ public:
 	void removeMenuItem(MacMenuSubMenu *submenu, uint pos);
 	void loadMenuResource(Common::MacResManager *resFork, uint16 id);
 	void loadMenuBarResource(Common::MacResManager *resFork, uint16 id);
+	/**
+	 * Adds items separated by semicolons or returns like the Menu Manager. Their marks count anywhere in the text:
+	 * ( disables the item, /X is its key, <X a style, !X the character in front of it, ^X the number of its icon.
+	 */
+	void appendMarkedItems(MacMenuSubMenu *submenu, const Common::String &items, int commandId = 0);
 	void createSubMenuFromString(int id, const char *string, int commandId);
-	void appendMenu(MacMenuSubMenu *submenu, const Common::String &string, int commandId);
 	void clearSubMenu(int id);
 
 	MacMenuSubMenu *getSubmenu(MacMenuSubMenu *submenu, int index);
@@ -202,6 +216,8 @@ protected:
 	int _activeSubItem;
 
 	const Font *getMenuFont(int slant = kMacFontRegular);
+	void drawIcon(ManagedSurface *g, const MacMenuItem *item, int x, int y, uint32 color);
+	const Common::String getAcceleratorString(MacMenuItem *item, const char *prefix);
 	int getItemHeight(const MacMenuItem *item) const;
 	void calcSubMenuBounds(MacMenuSubMenu *menu, int x, int y);
 
@@ -216,7 +232,6 @@ private:
 private:
 	bool checkCallback(bool unicode = false);
 	Common::CodePage getMenuEncoding() const;
-	const Common::String getAcceleratorString(MacMenuItem *item, const char *prefix);
 	void processTabs();
 	void processSubmenuTabs(MacMenuSubMenu *submenu);
 

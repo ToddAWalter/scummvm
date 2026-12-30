@@ -85,7 +85,20 @@ struct InfoEntries {
 	InfoEntries() : unk1(0), unk2(0), flags(0), scriptId(0) {}
 };
 
-class Movie {
+// Lingo properties which the next movie of the window takes over
+struct MovieSettings {
+	int _checkBoxType = 0;
+	int _checkBoxAccess = 0;
+
+	uint32 _lastTimerReset = 0;
+	int _timeOutLength = 10800;	// D4 dictionary p297, default value is 3minutes
+	// default value of keydown and mouse is true, for timeOutPlay is false. check D4 dictionary p297
+	bool _timeOutKeyDown = true;
+	bool _timeOutMouse = true;
+	bool _timeOutPlay = false;
+};
+
+class Movie : public MovieSettings {
 public:
 	Movie(Window *window);
 	~Movie();
@@ -174,14 +187,16 @@ public:
 	uint32 _lastRollTime;
 	uint32 _lastClickTime;
 	uint32 _lastClickTime2;
+	uint32 _lastClickReset;		// For the lastClick, startTimer resets it as well
 	Common::Point _lastClickPos;
 	Common::Point _lastMousePos;
 	uint32 _lastKeyTime;
-	uint32 _lastTimerReset;
 	uint32 _stageColor;
 	Cast *_sharedCast;
 	bool _allowOutdatedLingo;
 	bool _remapPalettesWhenNeeded;
+	bool _updateMovieEnabled;
+	bool _preLoadEventAbort; // no-op, everything is always preloaded
 	Common::String _createdBy;
 	Common::String _changedBy;
 	Common::String _origDirectory;
@@ -195,17 +210,10 @@ public:
 	int _selStart;
 	int _selEnd;
 
-	int _checkBoxType;
-	int _checkBoxAccess;
-
 	uint16 _currentHiliteChannelId;
 	uint16 _lastEnteredChannelId;
 
 	int _lastTimeOut;
-	int _timeOutLength;
-	bool _timeOutKeyDown;
-	bool _timeOutMouse;
-	bool _timeOutPlay;
 
 	bool _isBeepOn;
 	Common::HashMap<LEvent, int> _lastEventId;

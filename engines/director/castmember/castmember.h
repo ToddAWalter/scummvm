@@ -56,6 +56,7 @@ public:
 	Cast *getCast() { return _cast; }
 	uint16 getID() { return _castId; }
 	CastMemberInfo *getInfo();
+	bool isWithoutFile();	// Made by new() in Director 7 and later, and still without a linked file
 
 	virtual void load();
 	virtual void unload();
@@ -68,6 +69,7 @@ public:
 	virtual bool isDirectToStage() { return false; }
 	virtual bool needsReload() { return _needsReload; }
 	bool isChanged() const { return _isChanged; }
+	bool isField() const { return _type == kCastText || _type == kCastButton; }	// Has a text, a TextCastMember
 	void setModified(bool modified);
 	virtual Graphics::MacWidget *createWidget(Common::Rect &bbox, Channel *channel, SpriteType spriteType) { return nullptr; }
 	virtual void updateWidget(Graphics::MacWidget *widget, Channel *channel) {}
@@ -112,6 +114,7 @@ public:
 	// Return the registration offset, assuming a stretched width and height value.
 	// Offset is relative to the top-left corner of the widget.
 	virtual Common::Point getRegistrationOffset(int16 currentWidth, int16 currentHeight) { return Common::Point(0, 0); }
+	Common::Point scaleRegistrationOffset(int16 width, int16 height);
 
 	virtual CollisionTest isWithin(const Common::Rect &bbox, const Common::Point &pos, InkType ink) { return bbox.contains(pos) ? kCollisionYes : kCollisionNo; }
 

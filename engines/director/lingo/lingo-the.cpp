@@ -108,6 +108,7 @@ TheEntity entities[] = {					//	hasId  ver.	isFunction
 	{ kTheLabelList,		"labelList",		false, 300, true },	//		D3 f
 	{ kTheLastClick,		"lastClick",		false, 200, true },	// D2 f
 	{ kTheLastEvent,		"lastEvent",		false, 200, true },	// D2 f
+	{ kTheLastChannel,		"lastChannel",		false, 700, false },//					D7 p
 	{ kTheLastFrame,		"lastFrame",		false, 400, false },//			D4 p
 	{ kTheLastKey,			"lastKey",			false, 200, true },	// D2 f
 	{ kTheLastRoll,			"lastRoll",			false, 200, true },	// D2 f
@@ -137,6 +138,7 @@ TheEntity entities[] = {					//	hasId  ver.	isFunction
 	{ kTheMovieName,		"movieName",		false, 400, true },	//			D4 f
 	{ kTheMoviePath,		"moviePath",		false, 400, true },	//			D4 f
 	{ kTheMultiSound,		"multiSound",		false, 300, true },	//		D3.1 f
+	{ kTheNetPresent,		"netPresent",		false, 600, false },//					D6 p
 	{ kTheNetThrottleTicks,	"netThrottleTicks",	false, 600, true }, //					D6 f, documented in D7
 	{ kTheOptionDown,		"optionDown",		false, 200, true },	// D2 f
 	{ kTheOrganizationName,	"organizationName",	false, 500, false },//				D5 p, documented in D7
@@ -177,6 +179,7 @@ TheEntity entities[] = {					//	hasId  ver.	isFunction
 	{ kTheSoundDevice,		"soundDevice",		false, 700, false },//					D7 p
 	{ kTheSoundEntity,		"sound",			true,  300, false },// 		D3 p
 	{ kTheSoundKeepDevice,	"soundKeepDevice",	false, 600, false },//					D6 p, documented in D7
+	{ kTheSoundMixMedia,	"soundMixMedia",	false, 700, false },//						D7 p
 	{ kTheSoundLevel,		"soundLevel",		false, 200, false },// D2 p
 	{ kTheSprite,			"sprite",			true,  200, false },// 			D4 p
 	{ kTheStage,			"stage",			false, 400, false },//			D4 p
@@ -241,6 +244,7 @@ const TheEntityField fields[] = {
 	{ kTheSprite,	"right",		kTheRight,		200 },// D2 p
 	{ kTheSprite,	"scoreColor",	kTheScoreColor,	400 },//				D4 p
 	{ kTheSprite,	"scriptInstanceList",kTheScriptInstanceList,600 },//			D6 p
+	{ kTheSprite,	"scriptList",	kTheScriptList,	700 },//						D7 p
 	{ kTheSprite,	"scriptNum",	kTheScriptNum,	400 },//				D4 p
 	{ kTheSprite,	"stretch",		kTheStretch,	200 },// D2 p
 	{ kTheSprite,	"top",			kTheTop,		200 },// D2 p
@@ -522,14 +526,8 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 
 	switch (entity) {
 	case kTheActiveWindow:
-		{
-			Window *win = (Window *)g_director->_wm->getWindow(g_director->_wm->getActiveWindow());
-			if (win) {
-				d = Datum(win);
-			} else {
-				d.type = VOID;
-			}
-		}
+		// The window of the running script, not the one in front
+		d = Datum(g_director->getCurrentWindow());
 		break;
 	case kTheActive3dRenderer:
 		d = RendererServicesObject::get()->getProp("renderer");
@@ -538,7 +536,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d = g_lingo->_actorList;
 		break;
 	case kTheAlertHook:
-		warning("STUB: the alertHook");
+		d = g_lingo->_alertHook;
 		break;
 	case kTheApplicationPath:
 		warning("STUB: the applicationPath");
@@ -558,9 +556,15 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 	case kTheCastMembers:
 		{
 			uint16 castLibID = 0;
-			if (g_director->getVersion() >= 500) {
-				LB::b_castLib(1);
-				castLibID = (uint16)g_lingo->pop().u.i;
+			// Compiled scripts leave the cast library on the stack
+			if (g_director->getVersion() >= 500 && id.type == VOID) {
+				// Zero is the default one here
+				const Datum castLib = g_lingo->pop();
+				if (castLib.type != INT || castLib.u.i) {
+					g_lingo->push(castLib);
+					LB::b_castLib(1);
+					castLibID = (uint16)g_lingo->pop().u.i;
+				}
 			}
 			d = getMembersNum(castLibID);
 		}
@@ -645,8 +649,9 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d = (int)score->getCurrentFrameNum();
 		break;
 	case kTheFrameLabel:
-		d.type = STRING;
-		d.u.s = new Common::String(score->getFrameLabel(score->getCurrentFrameNum()));
+		d = score->getFrameLabel(score->getCurrentFrameNum());
+		if (d.u.s->empty() && _vm->getVersion() >= 500)
+			d = 0;
 		break;
 	case kTheFramePalette:
 		d = score->getCurrentPalette().toMultiplex();
@@ -670,8 +675,26 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 	case kTheFreeBytes:
 		d = 32 * 1024 * 1024;	// Let's have 32 Mbytes
 		break;
+	case kTheFrontWindow:
+		d = Datum(g_director->getFrontWindow());
+		break;
 	case kTheFullColorPermit:
 		d = 1;					// We always allow it in ScummVM
+		break;
+	case kTheIdleHandlerPeriod:
+		d = g_director->getCurrentWindow()->getIdleHandlerPeriod();
+		break;
+	case kTheIdleLoadMode:
+		d = _idleLoadMode;
+		break;
+	case kTheIdleLoadPeriod:
+		d = _idleLoadPeriod;
+		break;
+	case kTheIdleLoadTag:
+		d = _idleLoadTag;
+		break;
+	case kTheIdleReadChunkSize:
+		d = _idleReadChunkSize;
 		break;
 	case kTheImageDirect:
 		d = 1;					// We always allow it in ScummVM
@@ -684,7 +707,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		}
 		break;
 	case kTheKey:
-		if (_vm->_key < 0x80) {
+		if (_vm->_key > 0 && _vm->_key < 0x80) {
 			d = Common::String::format("%c", (char)_vm->_key);
 		} else {
 			d = Common::String();
@@ -702,8 +725,10 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		break;
 	case kTheKeyPressed:
 		{
+			// Empty when no key is held down
 			Common::U32String buf;
-			buf.insertChar(_vm->_key, 0);
+			if (_vm->_heldKey != Common::KEYCODE_INVALID && _vm->_key)
+				buf.insertChar(_vm->_key, 0);
 			d = buf.encode();
 		}
 		break;
@@ -719,13 +744,16 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d.u.s = score->getLabelList();
 		break;
 	case kTheLastClick:
-		d = (int)(_vm->getMacTicks() - movie->_lastClickTime);
+		d = (int)(_vm->getMacTicks() - movie->_lastClickReset);
 		break;
 	case kTheLastEvent:
 		d = (int)(_vm->getMacTicks() - movie->_lastEventTime);
 		break;
+	case kTheLastChannel:
+		d = score->_numChannelsDisplayed;
+		break;
 	case kTheLastFrame:
-		d = (int)score->getFramesNum();
+		d = (int)score->getFramesNum() - 1;
 		break;
 	case kTheLastKey:
 		d = (int)(_vm->getMacTicks() - movie->_lastKeyTime);
@@ -858,7 +886,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 			if (spriteId) {
 				d = score->getSpriteById(spriteId)->_castId.toMultiplex();
 			} else {
-				d = 0;
+				d = -1;
 			}
 		}
 		break;
@@ -912,7 +940,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 			Common::Point pos = g_director->getCurrentWindow()->getMousePos();
 			uint16 spriteId = score->getSpriteIDFromPos(pos);
 			if (spriteId) {
-				d = score->getSpriteById(spriteId)->_cast;
+				d = score->getSpriteById(spriteId)->_castId;
 			} else {
 				d = getVoid();
 			}
@@ -1007,7 +1035,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d = RendererServicesObject::get()->getPreferredRenderer();
 		break;
 	case kThePreloadEventAbort:
-		d = g_lingo->_preLoadEventAbort;
+		d = (int)movie->_preLoadEventAbort;
 		break;
 	case kThePreLoadRAM:
 		d = 0;		// We always have unlimited RAM
@@ -1064,9 +1092,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d = _vm->getVersion();
 		break;
 	case kTheSearchCurrentFolder:
-		//We always allow searching in current folder
-		warning("BUILDBOT: SearchCurrentFolder is queried");
-		d = 1;
+		d = _searchCurrentFolder;
 		break;
 	case kTheSearchPath:
 	case kTheSearchPaths:
@@ -1077,8 +1103,9 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 			Channel *channel = score->_channels[movie->_currentEditableTextChannel];
 
 			if (channel->_widget) {
-				d.type = STRING;
-				d.u.s = new Common::String(Common::convertFromU32String(((Graphics::MacText *)channel->_widget)->getSelection(false, false)));
+				Common::String selection = Common::convertFromU32String(((Graphics::MacText *)channel->_widget)->getSelection());
+				selection.replace('\n', '\r');
+				d = selection;
 			}
 		}
 		break;
@@ -1116,10 +1143,28 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 	case kTheSoundDevice:
 		d = _soundDevice;
 		break;
+	case kTheNetPresent:
+		// The network functions do not load anything, so movies had better not use them
+		d = 0;
+		break;
+	case kThePaletteMapping:
+		d = _paletteMapping;
+		break;
+	case kTheSafePlayer:
+		d = _safePlayer;
+		break;
+	case kTheScoreSelection:
+		// Only in the score window
+		d.type = ARRAY;
+		d.u.farr = new FArray;
+		break;
 	case kTheSoundKeepDevice:
 		// System property; for Windows only, prevents the sound driver from unloading
 		// and reloading each time a sound needs to play. The default value is TRUE.
-		d = 1;
+		d = _soundKeepDevice;
+		break;
+	case kTheSoundMixMedia:
+		d = _soundMixMedia;
 		break;
 	case kTheSoundLevel:
 		// getting sound level of channel 1, maybe need to be amended in higher version
@@ -1155,7 +1200,7 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		}
 		break;
 	case kTheSwitchColorDepth:
-		getTheEntitySTUB(kTheSwitchColorDepth);
+		d = _switchColorDepth;
 		break;
 	case kTheTicks:
 		d = (int)_vm->getMacTicks();
@@ -1199,14 +1244,13 @@ Datum Lingo::getTheEntity(int entity, Datum &id, int field) {
 		d.u.s = new Common::String(g_director->_traceLogFile.toString(Common::Path::kNativeSeparator));
 		break;
 	case kTheUpdateMovieEnabled:
-		d = g_lingo->_updateMovieEnabled;
+		d = (int)movie->_updateMovieEnabled;
 		break;
 	case kTheUserName:
 		d = Common::String("ScummVM");
 		break;
 	case kTheVideoForWindowsPresent:
-		// Video For Windows is always present for ScummVM
-		d = 1;
+		d = g_director->getPlatform() == Common::kPlatformWindows ? 1 : 0;
 		break;
 	case kTheWindow:
 		g_lingo->push(id);
@@ -1248,7 +1292,10 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		g_lingo->_actorList = d;
 		break;
 	case kTheAlertHook:
-		warning("STUB: the alertHook");
+		if (d.type == OBJECT || (d.type == INT && !d.u.i) || d.type == VOID)
+			g_lingo->_alertHook = d.type == OBJECT ? d : Datum(0);
+		else
+			g_lingo->lingoError("Object expected");
 		break;
 	case kTheBeepOn:
 		movie->_isBeepOn = (bool)d.u.i;
@@ -1304,8 +1351,6 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		break;
 	case kTheFloatPrecision:
 		_floatPrecision = d.asInt();
-		_floatPrecision = MAX(0, MIN(_floatPrecision, 19)); // 0 to 19
-		_floatPrecisionFormat = Common::String::format("%%.%df", _floatPrecision);
 		break;
 	case kTheFrameLabel:
 		// TODO: All of these frame properties are settable during a score recording session in D5+
@@ -1331,6 +1376,21 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		break;
 	case kTheFullColorPermit:
 		// No op in ScummVM. We always allow it
+		break;
+	case kTheIdleHandlerPeriod:
+		g_director->getCurrentWindow()->setIdleHandlerPeriod(d.asInt());
+		break;
+	case kTheIdleLoadMode:
+		_idleLoadMode = d.asInt();
+		break;
+	case kTheIdleLoadPeriod:
+		_idleLoadPeriod = d.asInt();
+		break;
+	case kTheIdleLoadTag:
+		_idleLoadTag = d.asInt();
+		break;
+	case kTheIdleReadChunkSize:
+		_idleReadChunkSize = d.asInt();
 		break;
 	case kTheImageDirect:
 		// No op in ScummVM. We always allow it
@@ -1420,7 +1480,7 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		RendererServicesObject::get()->setPreferredRenderer(d);
 		break;
 	case kThePreloadEventAbort:
-		g_lingo->_preLoadEventAbort = bool(d.asInt());
+		movie->_preLoadEventAbort = bool(d.asInt());
 		break;
 	case kThePreLoadRAM:
 		// We always have the unlimited RAM, ignore
@@ -1442,7 +1502,8 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		_vm->setVersion(d.asInt());
 		break;
 	case kTheSearchCurrentFolder:
-		warning("BUILDBOT: Trying to set SearchCurrentFolder lingo property");
+		// shortcut: only stored, the current folder is always searched
+		_searchCurrentFolder = d.asInt() != 0;
 		break;
 	case kTheSearchPath:
 	case kTheSearchPaths:
@@ -1472,9 +1533,9 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 			if (channel->_widget) {
 				Graphics::MacText *text = (Graphics::MacText *)channel->_widget;
 				int end = text->getSelectionIndex(false);
-				// Behind the end it takes the end along, before Director 7 it stops there
+				// Behind the end it takes the end along, before Director 7 it stops there on the Macintosh
 				if (movie->_selStart > end) {
-					if (g_director->getVersion() >= 700)
+					if (g_director->getVersion() >= 700 || g_director->getPlatform() == Common::kPlatformWindows)
 						end = movie->_selEnd = movie->_selStart;
 					else
 						movie->_selStart = end;
@@ -1506,8 +1567,23 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		// Ignored: ScummVM has one fixed output with no switchable backend,
 		// as in Director when the requested device is unavailable.
 		break;
+	case kThePaletteMapping:
+		// shortcut: colors are not mapped, add this if a movie looks wrong without it
+		_paletteMapping = d.asInt() != 0;
+		break;
+	case kTheSafePlayer:
+		// Nothing is forbidden here. It cannot be switched off again
+		_safePlayer |= d.asInt() != 0;
+		break;
+	case kTheScoreSelection:
+		break;
 	case kTheSoundKeepDevice:
-		// We do not need to unload the sound driver, so just ignore this.
+		// We do not need to unload the sound driver
+		_soundKeepDevice = d.asInt() != 0;
+		break;
+	case kTheSoundMixMedia:
+		// Flash and other media are always mixed with the sounds
+		_soundMixMedia = d.asInt() != 0;
 		break;
 	case kTheSoundLevel:
 		// setting all of the channel for now
@@ -1527,7 +1603,8 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 		g_director->getCurrentWindow()->render();
 		break;
 	case kTheSwitchColorDepth:
-		setTheEntitySTUB(kTheSwitchColorDepth);
+		// The color depth of the screen does not change here
+		_switchColorDepth = d.asInt() != 0;
 		break;
 	case kTheTimeoutKeyDown:
 		movie->_timeOutKeyDown = d.asInt();
@@ -1582,7 +1659,7 @@ void Lingo::setTheEntity(int entity, Datum &id, int field, Datum &d) {
 	}
 		break;
 	case kTheUpdateMovieEnabled:
-		g_lingo->_updateMovieEnabled = bool(d.asInt());
+		movie->_updateMovieEnabled = bool(d.asInt());
 		break;
 	case kTheWindow:
 		g_lingo->push(id);
@@ -1617,7 +1694,7 @@ int Lingo::getCastLibsNum() {
 
 int Lingo::getMembersNum(uint16 castLibID) {
 	Movie *movie = _vm->getCurrentMovie();
-	Cast *cast = movie->getCast(CastMemberID(0, castLibID));
+	Cast *cast = castLibID ? movie->getCast(CastMemberID(0, castLibID)) : movie->getCast();
 	if (cast) {
 		return MAX(cast->getCastMaxID(), (movie->_sharedCast ? movie->_sharedCast->getCastMaxID() : 0));
 	}
@@ -1688,10 +1765,10 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 		d = (255 - sprite->_blendAmount) * 100 / 255;
 		break;
 	case kTheBottom:
-		d = channel->getBbox().bottom;
+		d = channel->_drawnBbox.bottom;
 		break;
 	case kTheMember:
-		d = sprite->_castId;
+		d = sprite->_castId.member < 0 ? CastMemberID(sprite->_castId.member, -1) : sprite->_castId;
 		break;
 	case kTheCastNum:
 		if (g_director->getVersion() >= 500) {
@@ -1737,10 +1814,11 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 		d = sprite->_ink;
 		break;
 	case kTheLeft:
-		d = channel->getBbox().left;
+		d = channel->_drawnBbox.left;
 		break;
 	case kTheLineSize:
-		d = (sprite->_thickness & kTThickness) - 1;
+		// VideoWorks counts from 1, like the score
+		d = (sprite->_thickness & kTThickness) - (g_director->getVersion() < 100 ? 0 : 1);
 		break;
 	case kTheLoc:
 		{
@@ -1789,7 +1867,7 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 	case kTheRect:
 		// let compiler to optimize this
 		{
-			Common::Rect bbox = channel->getBbox();
+			const Common::Rect &bbox = channel->_drawnBbox;
 			d.type = RECT;
 			d.u.farr = new FArray;
 			d.u.farr->arr.push_back(bbox.left);
@@ -1799,7 +1877,7 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 		}
 		break;
 	case kTheRight:
-		d = channel->getBbox().right;
+		d = channel->_drawnBbox.right;
 		break;
 	case kTheScoreColor:
 		//Check the last 3 bits of the _colorcode byte as value lies in 0 to 5
@@ -1809,6 +1887,19 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 		warning("STUB: Getting the scriptInstanceList");
 		d.type = PARRAY;
 		d.u.parr = new PArray;
+		break;
+	case kTheScriptList:
+		// The behaviors of the score with their settings
+		d.type = ARRAY;
+		d.u.farr = new FArray;
+		for (auto &it : sprite->_behaviors) {
+			Datum behavior;
+			behavior.type = ARRAY;
+			behavior.u.farr = new FArray;
+			behavior.u.farr->arr.push_back(it.memberID);
+			behavior.u.farr->arr.push_back(it.initializerIndex ? Datum(it.initializerParams) : Datum(0));
+			d.u.farr->arr.push_back(behavior);
+		}
 		break;
 	case kTheScriptNum:
 		if (g_director->getVersion() >= 600) {
@@ -1834,7 +1925,7 @@ Datum Lingo::getTheSprite(Datum &id1, int field) {
 		d = (sprite->_stretch ? 1 : 0);
 		break;
 	case kTheTop:
-		d = channel->getBbox().top;
+		d = channel->_drawnBbox.top;
 		break;
 	case kTheTrails:
 		d = (sprite->_trails ? 1 : 0);
@@ -1892,6 +1983,9 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 		sprite->_enabled = true;
 
 	switch (field) {
+	case kTheScriptList:
+		lingoError("Cannot set this property");
+		break;
 	case kTheBackColor:
 		{
 			uint32 newColor = g_director->transformColor(d.asInt());
@@ -1906,14 +2000,15 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 		break;
 	case kTheBlend:
 		{
-			// Convert from (0, 100) range to (0xff, 0x00)
-			int blend = (100 - CLIP(d.asInt(), 0, 100)) * 255 / 100;
+			// Convert from (0, 100) range to (0xff, 0x00). Other values wrap around: 150 is almost the same as 50
+			int blend = ((100 - d.asInt()) * 255 / 100) & 0xff;
 			if (blend != sprite->_blendAmount) {
 				sprite->_blendAmount = blend;
 				channel->setDirty();
 			}
 
-			if (d.asInt() == 0)
+			// 100% switches the blend off
+			if (blend == 0)
 				sprite->_thickness &= ~kTHasBlend;
 			else
 				sprite->_thickness |= kTHasBlend;
@@ -1927,7 +2022,7 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 		{
 			CastMemberID targetMember = d.asMemberID();
 
-			if (targetMember != sprite->_castId) {
+			if (targetMember != sprite->_castId || channel->isCleared()) {
 				channel->setCast(targetMember);
 				// Ensure the new sprite, whether larger or smaller, appears correctly on the screen
 			}
@@ -1940,10 +2035,13 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 			CastMemberID castId = d.asMemberID();
 			if (field == kTheMemberNum) {
 				// If the number is multiplexed with a castLib 2 or higher, the castLib will be used.
-				// Otherwise the existing castLib will be preserved.
-				if (castId.castLib == 1) {
-					castId = CastMemberID(castId.member, sprite->_castId.castLib);
-				}
+				// Otherwise the existing castLib will be preserved, if the sprite has a member.
+				// Negative numbers of missing members keep it as well.
+				const int oldLib = sprite->_castId.castLib;
+				if (castId.member < 0)
+					castId.castLib = oldLib > 0 ? oldLib : 1;
+				else if (castId.castLib == 1 && sprite->_castId.member && oldLib > 0)
+					castId.castLib = oldLib;
 			} else if (field == kTheCastLibNum) {
 				castId = CastMemberID(sprite->_castId.member, d.asInt());
 			}
@@ -1962,7 +2060,7 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 
 			// Since Digital Video dimensions get clarified after loading,
 			// we enforce them here
-			if (castId != sprite->_castId || (castMember && castMember->_type == kCastDigitalVideo)) {
+			if (castId != sprite->_castId || channel->isCleared() || (castMember && castMember->_type == kCastDigitalVideo)) {
 				channel->setCast(castId);
 			}
 		}
@@ -1984,7 +2082,7 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 				channelId = d.asInt();
 			}
 			if (channelId != -1 && channelId != (int)channel->_constraint) {
-				channel->_constraint = d.u.i;
+				channel->_constraint = channelId;
 				channel->setDirty();
 			}
 		}
@@ -2051,7 +2149,7 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 
 		break;
 	case kTheLineSize:
-		sprite->_thickness = (sprite->_thickness & ~kTThickness) | ((d.asInt() + 1) & kTThickness);
+		sprite->_thickness = (sprite->_thickness & ~kTThickness) | ((d.asInt() + (g_director->getVersion() < 100 ? 0 : 1)) & kTThickness);
 		channel->setDirty();
 
 		sprite->setAutoPuppet(kAPThickness, true);
@@ -2118,12 +2216,24 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 			sprite->_moveable = false;
 		}
 		break;
+	case kTheLeft:
+	case kTheTop:
+	case kTheRight:
+	case kTheBottom:
+		{
+			// The other edges are the ones drawn last, even if they have been set since then
+			Common::Rect bbox = channel->_drawnBbox;
+			(field == kTheLeft ? bbox.left : field == kTheTop ? bbox.top : field == kTheRight ? bbox.right : bbox.bottom) = d.asInt();
+			channel->setBbox(bbox.left, bbox.top, bbox.right, bbox.bottom);
+			channel->setDirty();
+			sprite->setAutoPuppet(kAPRect, true);
+		}
+		break;
 	case kTheRect:
 		if (d.type == RECT || (d.type == ARRAY && d.u.farr->arr.size() >= 4)) {
-			score->updateSprites(kRenderForceUpdate);
 			channel->setBbox(
-				d.u.farr->arr[0].u.i, d.u.farr->arr[1].u.i,
-				d.u.farr->arr[2].u.i, d.u.farr->arr[3].u.i
+				d.u.farr->arr[0].asInt(), d.u.farr->arr[1].asInt(),
+				d.u.farr->arr[2].asInt(), d.u.farr->arr[3].asInt()
 			);
 			channel->setDirty();
 		}
@@ -2155,7 +2265,10 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 		channel->setStretch(d.asInt() != 0);
 		break;
 	case kTheTrails:
-		sprite->_trails = (d.asInt() ? true : false);
+		if (sprite->_trails != (d.asInt() != 0)) {
+			sprite->_trails = !sprite->_trails;
+			channel->setDirty();
+		}
 		break;
 	case kTheType:
 		if (d.asInt() != sprite->_spriteType) {
@@ -2195,6 +2308,12 @@ void Lingo::setTheSprite(Datum &id1, int field, Datum &d) {
 		warning("Lingo::setTheSprite(): Unprocessed setting field \"%s\" of sprite", field2str(field));
 	}
 
+	// Changed looks show up with the next updateStage, not only in the next frame
+	if (channel->_widgetDirty)
+		channel->setNeedsDraw();
+
+	if (score->_updatesSprites)
+		channel->updateDrawnBbox();
 }
 
 Datum Lingo::getTheCast(Datum &id1, int field) {
@@ -2282,6 +2401,7 @@ void Lingo::setTheCast(Datum &id1, int field, Datum &d) {
 	}
 
 	member->setField(field, d);
+	redrawField(member);
 }
 
 Datum Lingo::getTheCastLib(Datum &id1, int field) {
@@ -2318,7 +2438,7 @@ Datum Lingo::getTheCastLib(Datum &id1, int field) {
 		d = cast->_castLibID;
 		break;
 	case kThePreLoadMode:
-		warning("STUB: Lingo::getTheCastLib(): preLoadMode not implemented");
+		d = cast->_preLoadMode;
 		break;
 	case kTheSelectionField:
 		warning("STUB: Lingo::getTheCastLib(): selection not implemented");
@@ -2364,7 +2484,10 @@ void Lingo::setTheCastLib(Datum &id1, int field, Datum &d) {
 		warning("Lingo::setTheCastLib(): number is read-only");
 		break;
 	case kThePreLoadMode:
-		warning("STUB: Lingo::setTheCastLib(): preLoadMode not implemented");
+		if (d.asInt() >= 0 && d.asInt() <= 2)
+			cast->_preLoadMode = d.asInt();
+		else
+			g_lingo->lingoError("Lingo::setTheCastLib(): preLoadMode %d out of range", d.asInt());
 		break;
 	case kTheSelectionField:
 		warning("STUB: Lingo::setTheCastLib(): selection not implemented");
@@ -2396,7 +2519,7 @@ Datum Lingo::getTheField(Datum &id1, int field) {
 		}
 		return d;
 	}
-	if (member->_type != kCastText) {
+	if (!member->isField()) {
 		g_lingo->lingoError("Lingo::getTheField(): %s is not a field", id.asString().c_str());
 		return d;
 	}
@@ -2425,7 +2548,7 @@ void Lingo::setTheField(Datum &id1, int field, Datum &d) {
 		g_lingo->lingoError("Lingo::setTheField(): %s not found", id.asString().c_str());
 		return;
 	}
-	if (member->_type != kCastText) {
+	if (!member->isField()) {
 		g_lingo->lingoError("Lingo::setTheField(): %s is not a field", id.asString().c_str());
 		return;
 	}
@@ -2436,6 +2559,7 @@ void Lingo::setTheField(Datum &id1, int field, Datum &d) {
 	}
 
 	member->setField(field, d);
+	redrawField(member);
 }
 
 Datum Lingo::getTheChunk(Datum &chunk, int field) {
@@ -2472,7 +2596,7 @@ Datum Lingo::getTheChunk(Datum &chunk, int field) {
 		g_lingo->lingoError("Lingo::getTheChunk(): %s not found", memberID.asString().c_str());
 		return d;
 	}
-	if (member->_type != kCastText) {
+	if (!member->isField()) {
 		g_lingo->lingoError("Lingo::getTheChunk(): %s is not a field", memberID.asString().c_str());
 		return d;
 	}
@@ -2519,7 +2643,7 @@ void Lingo::setTheChunk(Datum &chunk, int field, Datum &d) {
 		g_lingo->lingoError("Lingo::setTheChunk(): %s not found", memberID.asString().c_str());
 		return;
 	}
-	if (member->_type != kCastText) {
+	if (!member->isField()) {
 		g_lingo->lingoError("Lingo::setTheChunk(): %s is not a field", memberID.asString().c_str());
 		return;
 	}
@@ -2530,6 +2654,7 @@ void Lingo::setTheChunk(Datum &chunk, int field, Datum &d) {
 	}
 
 	((TextCastMember *)member)->setChunkField(field, start, end, d);
+	redrawField(member);
 }
 
 // Parts of a text, as in "member.word[2].fontSize"
@@ -2582,6 +2707,14 @@ static bool isMemberChunk(const Datum &obj) {
 
 void Lingo::getObjectProp(Datum &obj, Common::String &propName, bool asRef) {
 	Datum d;
+	// Every value has it, but it may also be a property of the object or list
+	if (propName.equalsIgnoreCase("ilk") && _builtinFuncs.contains(propName) && !isMemberChunk(obj) &&
+			!(obj.type == OBJECT && obj.u.obj->hasProp(propName)) &&
+			!(obj.type == PARRAY && LC::compareArrays(LC::eqData, obj, propName, true).u.i > 0)) {
+		push(obj);
+		LC::call(_builtinFuncs[propName], 1, true);
+		return;
+	}
 	if (isMemberChunk(obj)) {
 		push(getChunkProp(obj, propName));
 		return;
@@ -2734,6 +2867,8 @@ void Lingo::getObjectProp(Datum &obj, Common::String &propName, bool asRef) {
 		Common::String key = Common::String::format("%d%s", kTheCastLib, propName.c_str());
 		if (_theEntityFields.contains(key)) {
 			d = getTheCastLib(obj, _theEntityFields[key]->field);
+		} else if (_vm->getVersion() >= 1000 && propName.equalsIgnoreCase("member")) {
+			d = CastMemberID(-1, obj.u.i);	// Only useful with an index or count
 		}
 		g_lingo->push(d);
 		return;
@@ -2863,6 +2998,7 @@ void Lingo::setObjectProp(Datum &obj, Common::String &propName, Datum &val) {
 
 		if (member->hasProp(propName)) {
 			member->setProp(propName, val);
+			g_lingo->redrawField(member);
 		} else {
 			g_lingo->lingoError("Lingo::setObjectProp(): %s has no property '%s'", id.asString().c_str(), propName.c_str());
 		}
@@ -2925,7 +3061,7 @@ Datum Lingo::getTheDate(int field) {
 		break;
 
 	default:		// "9/7/91"
-		s = Common::String::format("%d/%d/%02d", t.tm_mday, t.tm_mon, t.tm_year % 100);
+		s = Common::String::format("%d/%d/%02d", t.tm_mon + 1, t.tm_mday, t.tm_year % 100);
 		break;
 	}
 
@@ -2938,6 +3074,7 @@ Datum Lingo::getTheTime(int field) {
 	TimeDate t;
 	g_system->getTimeAndDate(t);
 
+	const int hour = t.tm_hour % 12 ? t.tm_hour % 12 : 12;
 	Common::String s;
 
 	Datum d;
@@ -2945,11 +3082,11 @@ Datum Lingo::getTheTime(int field) {
 
 	switch (field) {
 	case kTheLong:
-		s = Common::String::format("%d:%02d:%02d %s", t.tm_hour % 12, t.tm_min, t.tm_sec, t.tm_hour < 12 ? "AM" : "PM");
+		s = Common::String::format("%d:%02d:%02d %s", hour, t.tm_min, t.tm_sec, t.tm_hour < 12 ? "AM" : "PM");
 		break;
 
 	default:
-		s = Common::String::format("%d:%02d %s", t.tm_hour % 12, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
+		s = Common::String::format("%d:%02d %s", hour, t.tm_min, t.tm_hour < 12 ? "AM" : "PM");
 		break;
 	}
 

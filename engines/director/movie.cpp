@@ -55,6 +55,7 @@ Movie::Movie(Window *window) {
 	_lastKeyTime = _lastEventTime;
 	_lastClickTime = _lastEventTime;
 	_lastClickTime2 = 0;
+	_lastClickReset = _lastEventTime;
 	_lastMousePos = Common::Point(0, 0);
 	_lastRollTime = _lastEventTime;
 	_lastTimerReset = _lastEventTime;
@@ -72,6 +73,8 @@ Movie::Movie(Window *window) {
 	_platform = Common::kPlatformMacintosh;
 	_allowOutdatedLingo = false;
 	_remapPalettesWhenNeeded = false;
+	_updateMovieEnabled = false;
+	_preLoadEventAbort = false;
 
 	_movieArchive = nullptr;
 
@@ -83,15 +86,7 @@ Movie::Movie(Window *window) {
 	_selEnd = -1;
 	_selStart = -1;
 
-	_checkBoxType = 0;
-	_checkBoxAccess = 0;
-
 	_lastTimeOut = _lastEventTime;
-	_timeOutLength = 10800;	// D4 dictionary p297, default value is 3minutes
-	// default value of keydown and mouse is true, for timeOutPlay is false. check D4 dictionary p297
-	_timeOutKeyDown = true;
-	_timeOutMouse = true;
-	_timeOutPlay = false;
 
 	_isBeepOn = false; // Beep is off by default in the original
 }
@@ -200,11 +195,12 @@ void Movie::loadCastLibMapping(Common::SeekableReadStreamEndian &stream) {
 			}
 		}
 
+		int preLoadMode = 0;
 		if (itemsPerCast >= 3) {
 			itemSpan(base + 3, start, end);
 			if (end - start >= 2) {
 				stream.seek(itemsBase + start);
-				stream.readUint16(); // preload settings; unused
+				preLoadMode = stream.readUint16();
 			}
 		}
 
@@ -245,6 +241,7 @@ void Movie::loadCastLibMapping(Common::SeekableReadStreamEndian &stream) {
 			_casts.setVal(libId, cast);
 		}
 		_castNames[name] = libId;
+		cast->_preLoadMode = preLoadMode;
 		cast->setArchive(castArchive);
 		// For multiple internal casts, inject the cast array start and end indexes,
 		// as the single pair in the config chunk won't be correct.
@@ -276,19 +273,27 @@ bool Movie::loadArchive() {
 		delete r;
 	}
 
+	// In high color, the color numbers in the cast and in the score are converted
+	// while loading, which needs the palette. It can also be a member of the cast.
+	const bool needsPalette = !_isEmbedded && _window == _vm->getStage() && _vm->_pixelformat.bytesPerPixel != 1;
+	if (needsPalette && _vm->hasPalette(_cast->_defaultPalette))
+		_vm->setPalette(_cast->_defaultPalette);
+
 	// Cast
 	for (auto &it : _casts) {
 		if (it._value != _cast)
 			it._value->loadConfig();
 		it._value->loadCast();
 	}
-	_stageColor = _vm->transformColor(_cast->_stageColor);
 	// Need to check if the default palette is valid; if not, assume it's the Mac one.
 	if (g_director->hasPalette(_cast->_defaultPalette)) {
 		_defaultPalette = _cast->_defaultPalette;
 	} else {
 		_defaultPalette = CastMemberID(kClutSystemMac, -1);
 	}
+	if (needsPalette)
+		_vm->setPalette(_defaultPalette);
+	_stageColor = _vm->transformColor(_cast->_stageColor);
 	if (!_isEmbedded)
 		g_director->_lastPalette = CastMemberID();
 
@@ -301,7 +306,16 @@ bool Movie::loadArchive() {
 	if (!_isEmbedded && (_window == _vm->getStage() || windowSizeIsDefault)) {
 		if (_window->getSurface()->w != _movieRect.width() || _window->getSurface()->h != _movieRect.height()) {
 			_window->resizeInner(_movieRect.width(), _movieRect.height());
-			recenter = true;
+			if (_window == _vm->getStage()) {
+				recenter = true;
+			} else {
+				// The movie file has the position on the screen. Without a desktop our screen is only the stage
+				Common::Point pos(_movieRect.left, _movieRect.top);
+				Movie *stageMovie = _vm->getStage()->getCurrentMovie();
+				if (!g_director->desktopEnabled() && stageMovie)
+					pos -= Common::Point(stageMovie->_movieRect.left, stageMovie->_movieRect.top);
+				_window->moveInner(pos);
+			}
 		}
 	}
 
@@ -432,6 +446,11 @@ void Movie::loadFileInfo(Common::SeekableReadStreamEndian &stream) {
 
 	_allowOutdatedLingo = (fileInfo.flags & kMovieFlagAllowOutdatedLingo) != 0;
 	_remapPalettesWhenNeeded = (fileInfo.flags & kMovieFlagRemapPalettesWhenNeeded) != 0;
+	// Later versions always begin with both of them off
+	if (_version < kFileVer700) {
+		_updateMovieEnabled = (fileInfo.flags & kMovieFlagUpdateMovieEnabled) != 0;
+		_preLoadEventAbort = (fileInfo.flags & kMovieFlagPreLoadEventAbort) != 0;
+	}
 
 	if (fileInfo.strings.size() >= 1)
 		_script = fileInfo.strings[0].readString(false);
@@ -455,6 +474,8 @@ void Movie::loadFileInfo(Common::SeekableReadStreamEndian &stream) {
 			preload = READ_BE_INT16(fileInfo.strings[4].data);
 		else
 			preload = READ_LE_INT16(fileInfo.strings[4].data);
+		// Here 1 is before the first frame, which Lingo calls 2
+		_cast->_preLoadMode = preload ? 2 : 0;
 	}
 
 	if (debugChannelSet(3, kDebugLoading)) {
@@ -653,6 +674,10 @@ bool Movie::duplicateCastMember(CastMemberID source, CastMemberID target) {
 	}
 	if (!sourceCast) {
 		warning("Movie::duplicateCastMember(): couldn't find source cast member %s", source.asString().c_str());
+		// An empty place empties the target as well. After the last member, only D7 does this.
+		const bool isD7 = g_director->getVersion() >= 700 && g_director->getVersion() < 800;
+		if (_casts.contains(source.castLib) && source.member > 0 && (isD7 || source.member <= _casts[source.castLib]->getCastMaxID()))
+			return eraseCastMember(target);
 	} else if (!targetCast) {
 		warning("Movie::duplicateCastMember(): couldn't find destination castLib %d", target.castLib);
 	} else if (source == target) {
@@ -907,6 +932,8 @@ void InfoEntry::writeString(Common::String string, bool pascal) {
 	data = (byte *)malloc(len);
 
 	uint16 start = pascal ? 1 : 0;
+	if (pascal)
+		data[0] = string.size();
 	memcpy(data + start, string.c_str(), string.size());
 }
 
